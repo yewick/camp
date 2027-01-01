@@ -63,6 +63,10 @@ domain（聚合根、值对象、领域服务、仓储接口 —— 无 Spring �
 | DELETE | `/api/resources/{id}` | 删除 |
 | POST | `/api/resources/sync/{accountId}` | 手动触发单账号同步（Redis 幂等锁） |
 | POST | `/api/resources/{id}/status` | 资源状态流转 `{"target":"SUSPECTED_IDLE"}` |
+| POST | `/api/resources/{id}/tags` | 给资源打标签 `{"key":"env","value":"prod"}`（同 key 覆盖） |
+| DELETE | `/api/resources/{id}/tags/{key}` | 移除标签（幂等） |
+| GET | `/api/resources/tags/stats` | 标签统计：key → 出现次数 |
+| GET | `/api/resources/tags/stats-by-value` | 标签统计：key → value → 次数 |
 | POST | `/api/resources/remind-expiring` | 触发临期（30 天）到期提醒 |
 | GET | `/api/cost/board?month=YYYY-MM` | 成本看板聚合（项目×类型×月份） |
 | POST | `/api/tickets` · `/api/tickets/{id}/approve` | 工单申请 / 审批（骨架） |

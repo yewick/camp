@@ -69,6 +69,18 @@ public class CloudResource {
         }
     }
 
+    /** 打标（覆盖同 key）：返回本次写入的标签，便于同步到独立标签表。 */
+    public ResourceTag putTag(String key, String value) {
+        ResourceTag tag = new ResourceTag(key, value);
+        this.tags.put(tag.key(), tag.value());
+        return tag;
+    }
+
+    /** 去标：key 不存在时返回 false（幂等）。 */
+    public boolean removeTag(String key) {
+        return this.tags.remove(key) != null;
+    }
+
     public void updateSpec(String name, String region, String spec, Money monthlyCost,
                            LocalDate expireDate, Map<String, String> tags) {
         if (name != null && !name.isBlank()) this.name = name;

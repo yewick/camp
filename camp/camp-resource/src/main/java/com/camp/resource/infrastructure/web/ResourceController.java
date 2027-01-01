@@ -103,4 +103,28 @@ public class ResourceController {
     public CloudResource transit(@PathVariable Long id, @RequestBody Map<String, String> body) {
         return resourceAppService.transitStatus(id, body.get("target"));
     }
+
+    /** 给资源打标签（同 key 覆盖）：POST /api/resources/{id}/tags {"key":"env","value":"prod"} */
+    @PostMapping("/{id}/tags")
+    public CloudResource putTag(@PathVariable Long id, @RequestBody Map<String, String> body) {
+        return resourceAppService.putTag(id, body.get("key"), body.get("value"));
+    }
+
+    /** 移除标签：DELETE /api/resources/{id}/tags/{key} */
+    @DeleteMapping("/{id}/tags/{key}")
+    public CloudResource removeTag(@PathVariable Long id, @PathVariable String key) {
+        return resourceAppService.removeTag(id, key);
+    }
+
+    /** 标签统计：key -> 出现次数 */
+    @GetMapping("/tags/stats")
+    public Map<String, Long> tagKeyStats() {
+        return resourceAppService.tagKeyStats();
+    }
+
+    /** 标签统计：key -> value -> 出现次数 */
+    @GetMapping("/tags/stats-by-value")
+    public Map<String, Map<String, Long>> tagKeyValueStats() {
+        return resourceAppService.tagKeyValueStats();
+    }
 }

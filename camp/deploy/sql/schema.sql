@@ -21,6 +21,17 @@ CREATE TABLE IF NOT EXISTS cloud_resource (
     KEY idx_expire_date (expire_date)
 ) ENGINE = InnoDB;
 
+-- 独立标签表（M2）：按 (resource_id, tag_key) 唯一，支持按标签筛选与统计
+CREATE TABLE IF NOT EXISTS resource_tag (
+    id          BIGINT AUTO_INCREMENT PRIMARY KEY,
+    resource_id BIGINT       NOT NULL,
+    tag_key     VARCHAR(64)  NOT NULL,
+    tag_value   VARCHAR(256) NOT NULL,
+    created_at  TIMESTAMP    NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    UNIQUE KEY uk_resource_tag (resource_id, tag_key),
+    KEY idx_tag_key_value (tag_key, tag_value)
+) ENGINE = InnoDB;
+
 CREATE TABLE IF NOT EXISTS cost_record (
     id            BIGINT AUTO_INCREMENT PRIMARY KEY,
     project       VARCHAR(128)   NOT NULL,
