@@ -1,4 +1,4 @@
--- CAMP initial schema (skeleton; tables extend per milestone)
+-- CAMP schema（M2：台账 + 成本；其余表随里程碑补齐）
 CREATE TABLE IF NOT EXISTS cloud_resource (
     id                   BIGINT AUTO_INCREMENT PRIMARY KEY,
     account_id           VARCHAR(64)  NOT NULL,
@@ -17,7 +17,8 @@ CREATE TABLE IF NOT EXISTS cloud_resource (
     created_at           TIMESTAMP    NOT NULL DEFAULT CURRENT_TIMESTAMP,
     updated_at           TIMESTAMP    NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
     UNIQUE KEY uk_account_provider (account_id, provider_resource_id),
-    KEY idx_project_type (project, resource_type)
+    KEY idx_project_type (project, resource_type),
+    KEY idx_expire_date (expire_date)
 ) ENGINE = InnoDB;
 
 CREATE TABLE IF NOT EXISTS cost_record (
@@ -28,4 +29,72 @@ CREATE TABLE IF NOT EXISTS cost_record (
     billing_month DATE           NOT NULL,
     amount        DECIMAL(14, 2) NOT NULL,
     KEY idx_month_project (billing_month, project, resource_type)
+) ENGINE = InnoDB;
+
+-- 工单与流程流水（M5 使用，先建表）
+CREATE TABLE IF NOT EXISTS lifecycle_ticket (
+    id          BIGINT AUTO_INCREMENT PRIMARY KEY,
+    applicant   VARCHAR(128) NOT NULL,
+    resource_id VARCHAR(128) NOT NULL,
+    status      VARCHAR(32)  NOT NULL,
+    created_at  TIMESTAMP    NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    updated_at  TIMESTAMP    NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP
+) ENGINE = InnoDB;
+
+CREATE TABLE IF NOT EXISTS ticket_action (
+    id          BIGINT AUTO_INCREMENT PRIMARY KEY,
+    ticket_id   BIGINT       NOT NULL,
+    from_status VARCHAR(32)  NOT NULL,
+    to_status   VARCHAR(32)  NOT NULL,
+    operator    VARCHAR(128),
+    comment     VARCHAR(512),
+    acted_at    TIMESTAMP    NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    KEY idx_ticket (ticket_id)
+) ENGINE = InnoDB;
+
+-- 闲置规则与记录（M3 使用）
+CREATE TABLE IF NOT EXISTS idle_rule (
+    id                    BIGINT AUTO_INCREMENT PRIMARY KEY,
+    name                  VARCHAR(128) NOT NULL,
+    resource_type         VARCHAR(32)  NOT NULL DEFAULT 'ALL',
+    consecutive_days      INT          NOT NULL,
+    cpu_threshold_percent DECIMAL(5,2) NOT NULL,
+    connection_threshold  INT          NOT NULL,
+    enabled               TINYINT(1)   NOT NULL DEFAULT 1,
+    updated_at            TIMESTAMP    NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP
+) ENGINE = InnoDB;
+
+CREATE TABLE IF NOT EXISTS idle_record (
+    id                   BIGINT AUTO_INCREMENT PRIMARY KEY,
+    account_id           VARCHAR(64)  NOT NULL,
+    provider_resource_id VARCHAR(128) NOT NULL,
+    rule_id              BIGINT,
+    metrics_json         TEXT,
+    detected_on          DATE         NOT NULL,
+    KEY idx_resource (account_id, provider_resource_id)
+) ENGINE = InnoDB;
+
+-- 预算与通知（M3/M4 使用）
+CREATE TABLE IF NOT EXISTS budget (
+    id       BIGINT AUTO_INCREMENT PRIMARY KEY,
+    project  VARCHAR(128)   NOT NULL,
+    month    DATE           NOT NULL,
+    amount   DECIMAL(14, 2) NOT NULL,
+    UNIQUE KEY uk_project_month (project, month)
+) ENGINE = InnoDB;
+
+CREATE TABLE IF NOT EXISTS notify_template (
+    code    VARCHAR(64) PRIMARY KEY,
+    title   VARCHAR(128) NOT NULL,
+    body    TEXT         NOT NULL
+) ENGINE = InnoDB;
+
+CREATE TABLE IF NOT EXISTS notify_message (
+    id            BIGINT AUTO_INCREMENT PRIMARY KEY,
+    template_code VARCHAR(64)  NOT NULL,
+    receiver      VARCHAR(128) NOT NULL,
+    title         VARCHAR(128),
+    content       TEXT,
+    sent_at       TIMESTAMP    NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    KEY idx_receiver (receiver, sent_at)
 ) ENGINE = InnoDB;

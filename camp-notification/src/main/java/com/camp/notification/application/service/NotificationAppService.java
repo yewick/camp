@@ -18,7 +18,9 @@ public class NotificationAppService implements NotifyPort {
             "IDLE_WARNING", new NotifyTemplate("IDLE_WARNING", "疑似闲置资源预警",
                     "资源 {resourceName}（{accountId}）连续 {days} 天 CPU/连接数低于阈值，请确认是否仍在使用。"),
             "BUDGET_EXCEEDED", new NotifyTemplate("BUDGET_EXCEEDED", "预算超支预警",
-                    "项目 {project} 在 {month} 的费用 {actual} 已超过预算 {budget}。")
+                    "项目 {project} 在 {month} 的费用 {actual} 已超过预算 {budget}。"),
+            "RESOURCE_EXPIRING", new NotifyTemplate("RESOURCE_EXPIRING", "云资源即将到期",
+                    "资源 {resourceName}（{accountId}）将于 {expireDate} 到期，请及时续费或释放。")
     ));
 
     @Override

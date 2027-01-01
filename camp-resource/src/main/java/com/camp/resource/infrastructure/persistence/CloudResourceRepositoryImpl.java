@@ -1,6 +1,9 @@
 package com.camp.resource.infrastructure.persistence;
 
 import com.camp.resource.domain.model.CloudResource;
+import com.camp.resource.domain.model.PageResult;
+import com.camp.resource.domain.model.ResourceFilter;
+import com.camp.resource.domain.model.ResourceStatus;
 import com.camp.resource.domain.repository.CloudResourceRepository;
 import com.camp.shared.model.Money;
 import com.camp.shared.port.CloudResourceSnapshot;
@@ -31,12 +34,63 @@ public class CloudResourceRepositoryImpl implements CloudResourceRepository {
     }
 
     @Override
+    public Optional<CloudResource> findById(Long id) {
+        return Optional.ofNullable(mapper.selectById(id)).map(this::toDomain);
+    }
+
+    @Override
     public List<CloudResource> findAll() {
         return mapper.selectAll().stream().map(this::toDomain).toList();
     }
 
     @Override
+    public PageResult<CloudResource> search(ResourceFilter filter, int page, int size) {
+        int safePage = Math.max(page, 1);
+        int safeSize = Math.min(Math.max(size, 1), 200);
+        Map<String, Object> params = new HashMap<>();
+        if (filter != null) {
+            params.put("accountId", filter.accountId());
+            params.put("project", filter.project());
+            params.put("environment", filter.environment());
+            params.put("type", filter.type() == null ? null : filter.type().name());
+            params.put("status", filter.status());
+            params.put("tagKey", filter.tagKey());
+            params.put("tagValue", filter.tagValue());
+            params.put("keyword", filter.keyword());
+        }
+        params.put("size", safeSize);
+        params.put("offset", (long) (safePage - 1) * safeSize);
+        long total = mapper.countSearch(params);
+        List<CloudResource> items = mapper.search(params).stream().map(this::toDomain).toList();
+        return PageResult.of(items, total, safePage, safeSize);
+    }
+
+    @Override
+    public List<CloudResource> findExpiring(LocalDate today, int days) {
+        return mapper.selectAll().stream()
+                .map(this::toDomain)
+                .filter(r -> r.getStatus() != ResourceStatus.RELEASED)
+                .filter(r -> r.isExpiringWithin(today, days))
+                .toList();
+    }
+
+    @Override
     public void save(CloudResource resource) {
+        Map<String, Object> params = toParams(resource);
+        if (resource.getId() == null) {
+            mapper.upsert(params);
+        } else {
+            params.put("id", resource.getId());
+            mapper.update(params);
+        }
+    }
+
+    @Override
+    public void delete(CloudResource resource) {
+        mapper.deleteById(resource.getId());
+    }
+
+    private Map<String, Object> toParams(CloudResource resource) {
         Map<String, Object> params = new HashMap<>();
         params.put("accountId", resource.getAccountId());
         params.put("providerResourceId", resource.getProviderResourceId());
@@ -51,7 +105,7 @@ public class CloudResourceRepositoryImpl implements CloudResourceRepository {
         params.put("expireDate", resource.getExpireDate());
         params.put("tagsJson", toTagsJson(resource.getTags()));
         params.put("status", resource.getStatus().name());
-        mapper.upsert(params);
+        return params;
     }
 
     private CloudResource toDomain(Map<String, Object> row) {
@@ -68,8 +122,22 @@ public class CloudResourceRepositoryImpl implements CloudResourceRepository {
         CloudResource resource = CloudResource.register(snapshot);
         resource.setId(((Number) row.get("id")).longValue());
         resource.assignTo((String) row.get("project"), (String) row.get("environment"), (String) row.get("owner"));
-        resource.transitTo(com.camp.resource.domain.model.ResourceStatus.valueOf((String) row.get("status")));
+        ResourceStatus status = ResourceStatus.valueOf((String) row.get("status"));
+        restoreStatus(resource, status);
         return resource;
+    }
+
+    /** 状态机：还原历史状态时按合法路径逐级转移（RUNNING 直达 PENDING_CONFIRM 等不合法路径）。 */
+    private void restoreStatus(CloudResource resource, ResourceStatus target) {
+        switch (target) {
+            case SUSPECTED_IDLE -> resource.transitTo(ResourceStatus.SUSPECTED_IDLE);
+            case PENDING_CONFIRM -> {
+                resource.transitTo(ResourceStatus.SUSPECTED_IDLE);
+                resource.transitTo(ResourceStatus.PENDING_CONFIRM);
+            }
+            case RELEASED -> resource.transitTo(ResourceStatus.RELEASED);
+            default -> { }
+        }
     }
 
     private LocalDate toLocalDate(Object value) {

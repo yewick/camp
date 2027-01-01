@@ -2,18 +2,50 @@
 <!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
 <mapper namespace="com.camp.resource.infrastructure.persistence.CloudResourceMapper">
 
+    <sql id="columns">
+        id, account_id, provider_resource_id, name, resource_type, region, spec,
+        project, environment, owner, monthly_cost, expire_date, tags_json, status
+    </sql>
+
     <select id="selectAll" resultType="map">
-        SELECT id, account_id, provider_resource_id, name, resource_type, region, spec,
-               project, environment, owner, monthly_cost, expire_date, tags_json, status
-        FROM cloud_resource
-        ORDER BY id
+        SELECT <include refid="columns"/> FROM cloud_resource ORDER BY id
     </select>
 
     <select id="selectByKey" parameterType="map" resultType="map">
-        SELECT id, account_id, provider_resource_id, name, resource_type, region, spec,
-               project, environment, owner, monthly_cost, expire_date, tags_json, status
-        FROM cloud_resource
+        SELECT <include refid="columns"/> FROM cloud_resource
         WHERE account_id = #{accountId} AND provider_resource_id = #{providerResourceId}
+    </select>
+
+    <select id="selectById" parameterType="long" resultType="map">
+        SELECT <include refid="columns"/> FROM cloud_resource WHERE id = #{id}
+    </select>
+
+    <sql id="searchWhere">
+        <where>
+            <if test="accountId != null and accountId != ''">AND account_id = #{accountId}</if>
+            <if test="project != null and project != ''">AND project = #{project}</if>
+            <if test="environment != null and environment != ''">AND environment = #{environment}</if>
+            <if test="type != null and type != ''">AND resource_type = #{type}</if>
+            <if test="status != null and status != ''">AND status = #{status}</if>
+            <if test="tagKey != null and tagKey != ''">
+                AND tags_json LIKE CONCAT('%', #{tagKey}, '=', #{tagValue}, '%')
+            </if>
+            <if test="keyword != null and keyword != ''">
+                AND (name LIKE CONCAT('%', #{keyword}, '%') OR provider_resource_id LIKE CONCAT('%', #{keyword}, '%'))
+            </if>
+        </where>
+    </sql>
+
+    <select id="search" parameterType="map" resultType="map">
+        SELECT <include refid="columns"/> FROM cloud_resource
+        <include refid="searchWhere"/>
+        ORDER BY id
+        LIMIT #{size} OFFSET #{offset}
+    </select>
+
+    <select id="countSearch" parameterType="map" resultType="long">
+        SELECT COUNT(*) FROM cloud_resource
+        <include refid="searchWhere"/>
     </select>
 
     <insert id="upsert" parameterType="map">
@@ -25,10 +57,31 @@
              #{project}, #{environment}, #{owner}, #{monthlyCost}, #{expireDate}, #{tagsJson}, #{status})
         ON DUPLICATE KEY UPDATE
             name = VALUES(name),
+            project = VALUES(project),
+            environment = VALUES(environment),
+            owner = VALUES(owner),
             region = VALUES(region),
             spec = VALUES(spec),
             monthly_cost = VALUES(monthly_cost),
             expire_date = VALUES(expire_date),
             tags_json = VALUES(tags_json)
     </insert>
+
+    <update id="update" parameterType="map">
+        UPDATE cloud_resource
+        SET project = #{project},
+            environment = #{environment},
+            owner = #{owner},
+            name = #{name},
+            region = #{region},
+            spec = #{spec},
+            monthly_cost = #{monthlyCost},
+            expire_date = #{expireDate},
+            tags_json = #{tagsJson}
+        WHERE id = #{id}
+    </update>
+
+    <delete id="deleteById" parameterType="long">
+        DELETE FROM cloud_resource WHERE id = #{id}
+    </delete>
 </mapper>
