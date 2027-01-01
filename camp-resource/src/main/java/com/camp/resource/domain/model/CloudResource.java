@@ -61,6 +61,24 @@ public class CloudResource {
         this.owner = owner;
     }
 
+    /** 人工编辑：负责人、项目、环境、标签。 */
+    public void edit(String project, String environment, String owner, Map<String, String> tags) {
+        assignTo(project, environment, owner);
+        if (tags != null) {
+            this.tags = new HashMap<>(tags);
+        }
+    }
+
+    public void updateSpec(String name, String region, String spec, Money monthlyCost,
+                           LocalDate expireDate, Map<String, String> tags) {
+        if (name != null && !name.isBlank()) this.name = name;
+        if (region != null) this.region = region;
+        if (spec != null) this.spec = spec;
+        if (monthlyCost != null) this.monthlyCost = monthlyCost;
+        if (expireDate != null) this.expireDate = expireDate;
+        if (tags != null) this.tags = new HashMap<>(tags);
+    }
+
     /** 状态转移入口：非法转移抛领域异常。 */
     public void transitTo(ResourceStatus target) {
         if (!status.canTransitTo(target)) {
