@@ -1,0 +1,31 @@
+package com.camp.bootstrap.adapter;
+
+import com.camp.shared.port.ResourceType;
+import org.junit.jupiter.api.Test;
+
+import java.util.Set;
+import java.util.stream.Collectors;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+class MockCloudProviderAdapterTest {
+
+    private final MockCloudProviderAdapter adapter = new MockCloudProviderAdapter();
+
+    @Test
+    void listsDemoDatasetPerAccount() {
+        assertEquals(2, adapter.listResources("acc-prod-01").size());
+        assertEquals(2, adapter.listResources("acc-finance-02").size());
+        assertTrue(adapter.listResources("unknown-account").isEmpty());
+    }
+
+    @Test
+    void datasetCoversAllResourceTypes() {
+        Set<ResourceType> types = adapter.listResources("acc-prod-01").stream()
+                .map(s -> s.type())
+                .collect(Collectors.toSet());
+        types.addAll(adapter.listResources("acc-finance-02").stream().map(s -> s.type()).toList());
+        assertEquals(Set.of(ResourceType.ECS, ResourceType.RDS, ResourceType.OSS, ResourceType.SLB), types);
+    }
+}

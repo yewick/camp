@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.camp.cost.infrastructure.persistence.CostAggQueryMapper">
+
+    <select id="aggregateByProjectTypeMonth" parameterType="map"
+            resultType="com.camp.cost.application.dto.CostBoardCell">
+        SELECT
+            COALESCE(project, 'ALL')                 AS project,
+            COALESCE(resource_type, 'ALL')           AS resourceType,
+            DATE_FORMAT(billing_month, '%Y-%m')      AS billingMonth,
+            SUM(amount)                              AS total
+        FROM cost_record
+        <where>
+            <if test="month != null">
+                billing_month = #{month}
+            </if>
+        </where>
+        GROUP BY project, resource_type, billing_month WITH ROLLUP
+    </select>
+</mapper>

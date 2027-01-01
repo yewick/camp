@@ -22,3 +22,9 @@ deploy/data/
 
 # env
 .env
+
+# docs
+docs/
+
+#AI
+CLAUDE.md

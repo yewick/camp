@@ -1,0 +1,34 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.camp.resource.infrastructure.persistence.CloudResourceMapper">
+
+    <select id="selectAll" resultType="map">
+        SELECT id, account_id, provider_resource_id, name, resource_type, region, spec,
+               project, environment, owner, monthly_cost, expire_date, tags_json, status
+        FROM cloud_resource
+        ORDER BY id
+    </select>
+
+    <select id="selectByKey" parameterType="map" resultType="map">
+        SELECT id, account_id, provider_resource_id, name, resource_type, region, spec,
+               project, environment, owner, monthly_cost, expire_date, tags_json, status
+        FROM cloud_resource
+        WHERE account_id = #{accountId} AND provider_resource_id = #{providerResourceId}
+    </select>
+
+    <insert id="upsert" parameterType="map">
+        INSERT INTO cloud_resource
+            (account_id, provider_resource_id, name, resource_type, region, spec,
+             project, environment, owner, monthly_cost, expire_date, tags_json, status)
+        VALUES
+            (#{accountId}, #{providerResourceId}, #{name}, #{resourceType}, #{region}, #{spec},
+             #{project}, #{environment}, #{owner}, #{monthlyCost}, #{expireDate}, #{tagsJson}, #{status})
+        ON DUPLICATE KEY UPDATE
+            name = VALUES(name),
+            region = VALUES(region),
+            spec = VALUES(spec),
+            monthly_cost = VALUES(monthly_cost),
+            expire_date = VALUES(expire_date),
+            tags_json = VALUES(tags_json)
+    </insert>
+</mapper>
