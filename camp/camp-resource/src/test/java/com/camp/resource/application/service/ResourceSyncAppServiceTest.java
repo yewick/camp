@@ -5,6 +5,7 @@ import com.camp.resource.domain.model.CloudResource;
 import com.camp.resource.domain.model.PageResult;
 import com.camp.resource.domain.model.ResourceFilter;
 import com.camp.resource.domain.repository.CloudResourceRepository;
+import com.camp.resource.domain.repository.ResourceTagRepository;
 import com.camp.shared.model.Money;
 import com.camp.shared.port.CloudProviderPort;
 import com.camp.shared.port.CloudResourceSnapshot;
@@ -152,8 +153,19 @@ class ResourceSyncAppServiceTest {
                 .syncAccount("acc-1");
         repository.findAll().get(0).assignTo("p", "prod", "alice");
 
-        ResourceAppService appService = new ResourceAppService(repository, notifyPort);
+        ResourceAppService appService = new ResourceAppService(repository, new NoopTagRepository(), notifyPort);
         assertEquals(1, appService.remindExpiring());
         assertEquals(List.of("alice"), receivers);
+    }
+
+    /** 不关心标签表时的占位实现。 */
+    private static class NoopTagRepository implements ResourceTagRepository {
+        @Override public List<com.camp.resource.domain.model.ResourceTag> findByResourceId(Long resourceId) { return List.of(); }
+        @Override public void save(Long resourceId, com.camp.resource.domain.model.ResourceTag tag) { }
+        @Override public void deleteByKey(Long resourceId, String key) { }
+        @Override public void deleteAll(Long resourceId) { }
+        @Override public void saveBatch(List<Long> resourceIds, com.camp.resource.domain.model.ResourceTag tag) { }
+        @Override public Map<String, Long> countByKey() { return Map.of(); }
+        @Override public Map<String, Map<String, Long>> countByKeyValue() { return Map.of(); }
     }
 }
