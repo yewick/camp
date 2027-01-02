@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.camp.ticket.infrastructure.persistence.LifecycleTicketMapper">
+
+    <select id="selectById" parameterType="long" resultType="map">
+        SELECT id, applicant, resource_id, status, created_at, updated_at
+        FROM lifecycle_ticket WHERE id = #{id}
+    </select>
+
+    <insert id="insert" parameterType="map" useGeneratedKeys="true" keyProperty="id" keyColumn="id">
+        INSERT INTO lifecycle_ticket (applicant, resource_id, status)
+        VALUES (#{applicant}, #{resourceId}, #{status})
+    </insert>
+
+    <update id="updateStatus" parameterType="map">
+        UPDATE lifecycle_ticket SET status = #{status} WHERE id = #{id}
+    </update>
+
+    <select id="selectActionsByTicketId" parameterType="long" resultType="map">
+        SELECT id, ticket_id, from_status, to_status, operator, comment, acted_at
+        FROM ticket_action WHERE ticket_id = #{ticketId} ORDER BY id
+    </select>
+
+    <insert id="insertAction" parameterType="map">
+        INSERT INTO ticket_action (ticket_id, from_status, to_status, operator, comment, acted_at)
+        VALUES (#{ticketId}, #{fromStatus}, #{toStatus}, #{operator}, #{comment}, #{actedAt})
+    </insert>
+</mapper>
