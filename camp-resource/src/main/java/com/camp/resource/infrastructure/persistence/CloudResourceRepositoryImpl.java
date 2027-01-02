@@ -79,6 +79,11 @@ public class CloudResourceRepositoryImpl implements CloudResourceRepository {
         Map<String, Object> params = toParams(resource);
         if (resource.getId() == null) {
             mapper.upsert(params);
+            if (resource.getId() == null) {
+                // ON DUPLICATE KEY UPDATE 命中已有行时不回填主键，按唯一键回查
+                findByAccountAndProviderId(resource.getAccountId(), resource.getProviderResourceId())
+                        .ifPresent(existing -> resource.setId(existing.getId()));
+            }
         } else {
             params.put("id", resource.getId());
             mapper.update(params);
@@ -118,10 +123,12 @@ public class CloudResourceRepositoryImpl implements CloudResourceRepository {
                 (String) row.get("spec"),
                 row.get("monthly_cost") == null ? Money.ZERO : Money.of(row.get("monthly_cost").toString()),
                 toLocalDate(row.get("expire_date")),
-                fromTagsJson((String) row.get("tags_json")));
+                fromTagsJson((String) row.get("tags_json")),
+                (String) row.get("project"),
+                (String) row.get("environment"),
+                (String) row.get("owner"));
         CloudResource resource = CloudResource.register(snapshot);
         resource.setId(((Number) row.get("id")).longValue());
-        resource.assignTo((String) row.get("project"), (String) row.get("environment"), (String) row.get("owner"));
         ResourceStatus status = ResourceStatus.valueOf((String) row.get("status"));
         restoreStatus(resource, status);
         return resource;

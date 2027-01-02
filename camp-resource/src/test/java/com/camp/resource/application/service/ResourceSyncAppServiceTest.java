@@ -108,7 +108,7 @@ class ResourceSyncAppServiceTest {
     void syncTwiceIsIdempotent() {
         InMemoryRepository repository = new InMemoryRepository();
         ResourceSyncAppService service = new ResourceSyncAppService(
-                port(snapshot("i-1", null)), repository, new PassThroughIdempotency());
+                port(snapshot("i-1", null)), repository, new RecordingTagRepository(), new PassThroughIdempotency());
 
         assertEquals(1, service.syncAccount("acc-1"));
         assertEquals(1, service.syncAccount("acc-1"));
@@ -120,7 +120,7 @@ class ResourceSyncAppServiceTest {
     void skippedWhenLockHeld() {
         InMemoryRepository repository = new InMemoryRepository();
         ResourceSyncAppService service = new ResourceSyncAppService(
-                port(snapshot("i-1", null)), repository, new BusyIdempotency());
+                port(snapshot("i-1", null)), repository, new RecordingTagRepository(), new BusyIdempotency());
 
         assertEquals(-1, service.syncAccount("acc-1"));
         assertTrue(repository.findAll().isEmpty());
@@ -137,9 +137,30 @@ class ResourceSyncAppServiceTest {
                 return true;
             }
         };
-        new ResourceSyncAppService(port(snapshot("i-1", null)), new InMemoryRepository(), port).syncAccount("acc-1");
+        new ResourceSyncAppService(port(snapshot("i-1", null)), new InMemoryRepository(), new RecordingTagRepository(), port).syncAccount("acc-1");
 
         assertEquals(List.of("camp:sync:acc-1"), keys);
+    }
+
+    @Test
+    void resyncWithoutOwnershipKeepsManualAssignment() {
+        InMemoryRepository repository = new InMemoryRepository();
+        // 首次同步：快照带归属 → 直接落到资源上
+        ResourceSyncAppService service = new ResourceSyncAppService(
+                port(new CloudResourceSnapshot("acc-1", "i-3", "n", ResourceType.ECS, "r", "s",
+                        Money.of("100"), null, Map.of(), "p1", "prod", "alice")),
+                repository, new RecordingTagRepository(), new PassThroughIdempotency());
+        service.syncAccount("acc-1");
+        CloudResource synced = repository.findAll().get(0);
+        assertEquals("p1", synced.getProject());
+        assertEquals("alice", synced.getOwner());
+
+        // 再次同步：快照无归属（云厂商侧不提供）→ 不覆盖人工归属
+        service = new ResourceSyncAppService(
+                port(snapshot("i-3", null)), repository, new RecordingTagRepository(), new PassThroughIdempotency());
+        service.syncAccount("acc-1");
+        assertEquals("p1", repository.findAll().get(0).getProject());
+        assertEquals("alice", repository.findAll().get(0).getOwner());
     }
 
     @Test
@@ -149,13 +170,70 @@ class ResourceSyncAppServiceTest {
 
         InMemoryRepository repository = new InMemoryRepository();
         LocalDate soon = LocalDate.now().plusDays(3);
-        new ResourceSyncAppService(port(snapshot("i-2", soon)), repository, new PassThroughIdempotency())
+        new ResourceSyncAppService(port(snapshot("i-2", soon)), repository, new RecordingTagRepository(), new PassThroughIdempotency())
                 .syncAccount("acc-1");
         repository.findAll().get(0).assignTo("p", "prod", "alice");
 
         ResourceAppService appService = new ResourceAppService(repository, new NoopTagRepository(), notifyPort);
         assertEquals(1, appService.remindExpiring());
         assertEquals(List.of("alice"), receivers);
+    }
+
+    @Test
+    void syncWritesTagsIntoTagTable() {
+        RecordingTagRepository tagRepository = new RecordingTagRepository();
+        InMemoryRepository repository = new InMemoryRepository();
+        CloudResourceSnapshot snap = new CloudResourceSnapshot("acc-1", "i-4", "n", ResourceType.ECS,
+                "cn-hangzhou", "ecs.small", Money.of("100"), null, Map.of("env", "prod", "team", "order"));
+        new ResourceSyncAppService(port(snap), repository, tagRepository, new PassThroughIdempotency())
+                .syncAccount("acc-1");
+
+        CloudResource saved = repository.findAll().get(0);
+        assertEquals(Map.of("env", "prod", "team", "order"), tagRepository.tagsFor(saved.getId()));
+    }
+
+    @Test
+    void resyncOverwritesStaleTagRows() {
+        RecordingTagRepository tagRepository = new RecordingTagRepository();
+        InMemoryRepository repository = new InMemoryRepository();
+        CloudResourceSnapshot first = new CloudResourceSnapshot("acc-1", "i-5", "n", ResourceType.ECS,
+                "cn-hangzhou", "ecs.small", Money.of("100"), null, Map.of("env", "prod", "old", "x"));
+        new ResourceSyncAppService(port(first), repository, tagRepository, new PassThroughIdempotency())
+                .syncAccount("acc-1");
+        CloudResourceSnapshot second = new CloudResourceSnapshot("acc-1", "i-5", "n", ResourceType.ECS,
+                "cn-hangzhou", "ecs.small", Money.of("100"), null, Map.of("env", "staging"));
+        new ResourceSyncAppService(port(second), repository, tagRepository, new PassThroughIdempotency())
+                .syncAccount("acc-1");
+
+        CloudResource saved = repository.findAll().get(0);
+        assertEquals(Map.of("env", "staging"), tagRepository.tagsFor(saved.getId()),
+                "再次同步应覆盖旧标签而非累积");
+    }
+
+    /** 内存标签表：按 resourceId 存 key→value，覆盖式写入语义。 */
+    private static class RecordingTagRepository implements ResourceTagRepository {
+        private final Map<Long, Map<String, String>> store = new HashMap<>();
+
+        Map<String, String> tagsFor(Long resourceId) {
+            return Map.copyOf(store.getOrDefault(resourceId, Map.of()));
+        }
+
+        @Override public List<com.camp.resource.domain.model.ResourceTag> findByResourceId(Long resourceId) {
+            return store.getOrDefault(resourceId, Map.of()).entrySet().stream()
+                    .map(e -> new com.camp.resource.domain.model.ResourceTag(e.getKey(), e.getValue())).toList();
+        }
+        @Override public void save(Long resourceId, com.camp.resource.domain.model.ResourceTag tag) {
+            store.computeIfAbsent(resourceId, k -> new HashMap<>()).put(tag.key(), tag.value());
+        }
+        @Override public void deleteByKey(Long resourceId, String key) {
+            store.getOrDefault(resourceId, Map.of()).remove(key);
+        }
+        @Override public void deleteAll(Long resourceId) { store.remove(resourceId); }
+        @Override public void saveBatch(List<Long> resourceIds, com.camp.resource.domain.model.ResourceTag tag) {
+            resourceIds.forEach(id -> save(id, tag));
+        }
+        @Override public Map<String, Long> countByKey() { return Map.of(); }
+        @Override public Map<String, Map<String, Long>> countByKeyValue() { return Map.of(); }
     }
 
     /** 不关心标签表时的占位实现。 */

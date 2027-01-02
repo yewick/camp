@@ -18,18 +18,22 @@ public class MockCloudProviderAdapter implements CloudProviderPort {
             "acc-prod-01", List.of(
                     new CloudResourceSnapshot("acc-prod-01", "i-0a1b2c3d", "order-service-ecs",
                             ResourceType.ECS, "cn-hangzhou", "ecs.g6.large", Money.of("680.00"),
-                            LocalDate.now().plusDays(12), Map.of("env", "prod", "team", "order")),
+                            LocalDate.now().plusDays(12), Map.of("env", "prod", "team", "order"),
+                            "order-platform", "prod", "zhangwei"),
                     new CloudResourceSnapshot("acc-prod-01", "rm-0x9y8z7", "order-mysql",
                             ResourceType.RDS, "cn-hangzhou", "rds.mysql.c1.large", Money.of("1450.00"),
-                            LocalDate.now().plusDays(180), Map.of("env", "prod", "team", "order"))
+                            LocalDate.now().plusDays(180), Map.of("env", "prod", "team", "order"),
+                            "order-platform", "prod", "zhangwei")
             ),
             "acc-finance-02", List.of(
                     new CloudResourceSnapshot("acc-finance-02", "oss-fin-01", "settlement-reports",
                             ResourceType.OSS, "cn-shanghai", "standard", Money.of("210.00"),
-                            null, Map.of("env", "prod", "team", "finance")),
+                            null, Map.of("env", "prod", "team", "finance"),
+                            "finance-report", "prod", "chenyu"),
                     new CloudResourceSnapshot("acc-finance-02", "lb-0k2j1h", "finance-slb",
                             ResourceType.SLB, "cn-shanghai", "slb.s2.small", Money.of("320.00"),
-                            LocalDate.now().plusDays(25), Map.of("env", "staging", "team", "finance"))
+                            LocalDate.now().plusDays(25), Map.of("env", "staging", "team", "finance"),
+                            "finance-report", "staging", "chenyu")
             )
     );
 

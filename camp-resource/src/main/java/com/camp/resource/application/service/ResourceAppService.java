@@ -9,6 +9,7 @@ import com.camp.resource.domain.model.ResourceTag;
 import com.camp.resource.domain.repository.CloudResourceRepository;
 import com.camp.resource.domain.repository.ResourceTagRepository;
 import com.camp.shared.model.Money;
+import com.camp.shared.model.NotFoundException;
 import com.camp.shared.port.CloudResourceSnapshot;
 import com.camp.shared.port.NotifyPort;
 import com.camp.shared.port.ResourceType;
@@ -49,7 +50,7 @@ public class ResourceAppService implements ExpiryReminderPort {
     @Transactional(readOnly = true)
     public CloudResource getById(Long id) {
         return repository.findById(id)
-                .orElseThrow(() -> new IllegalArgumentException("资源不存在: " + id));
+                .orElseThrow(() -> new NotFoundException("资源不存在: " + id));
     }
 
     /** 手工登记资源（唯一键冲突时刷新已有记录）。标签同步写入独立标签表。 */

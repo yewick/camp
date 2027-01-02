@@ -2,6 +2,7 @@ package com.camp.ticket.application.service;
 
 import com.camp.ticket.domain.model.LifecycleTicket;
 import com.camp.ticket.domain.repository.LifecycleTicketRepository;
+import com.camp.shared.model.NotFoundException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -25,7 +26,7 @@ public class TicketAppService {
     @Transactional
     public LifecycleTicket approve(Long id, String operator, String comment) {
         LifecycleTicket ticket = repository.findById(id)
-                .orElseThrow(() -> new IllegalArgumentException("工单不存在: " + id));
+                .orElseThrow(() -> new NotFoundException("工单不存在: " + id));
         ticket.approve(operator, comment);
         repository.save(ticket);
         return ticket;
