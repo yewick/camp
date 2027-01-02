@@ -7,6 +7,8 @@ import com.camp.resource.domain.repository.CloudResourceRepository;
 import com.camp.resource.domain.repository.ResourceTagRepository;
 import com.camp.shared.port.CloudProviderPort;
 import com.camp.shared.port.CloudResourceSnapshot;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
 
 import java.time.Duration;
@@ -22,6 +24,7 @@ import java.util.Map;
 public class ResourceSyncAppService {
 
     private static final Duration SYNC_LOCK_TTL = Duration.ofMinutes(5);
+    private static final Logger log = LoggerFactory.getLogger(ResourceSyncAppService.class);
 
     private final CloudProviderPort cloudProviderPort;
     private final CloudResourceRepository repository;
@@ -40,14 +43,17 @@ public class ResourceSyncAppService {
      * 同步一个账号。返回本次实际入库/刷新条数；若同账号已有同步在执行则返回 -1（跳过）。
      */
     public int syncAccount(String accountId) {
+        log.info("[同步] 开始同步账号资源 account={}", accountId);
         int[] result = {0};
         boolean ran = idempotencyPort.tryRun("camp:sync:" + accountId, SYNC_LOCK_TTL, () -> {
             result[0] = doSync(accountId);
             return result[0];
         });
         if (!ran) {
+            log.warn("[同步] 账号已有同步任务在执行，跳过 account={}", accountId);
             return -1;
         }
+        log.info("[同步] 账号同步完成 account={} synced={}", accountId, result[0]);
         return result[0];
     }
 
