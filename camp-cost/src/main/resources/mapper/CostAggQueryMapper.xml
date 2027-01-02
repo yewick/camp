@@ -2,19 +2,32 @@
 <!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
 <mapper namespace="com.camp.cost.infrastructure.persistence.CostAggQueryMapper">
 
-    <select id="aggregateByProjectTypeMonth" parameterType="map"
-            resultType="com.camp.cost.application.dto.CostBoardCell">
+    <!--
+        单月 项目 × 资源类型 聚合（ROLLUP 小计/总计）。
+        ROLLUP 由 SELECT 经 GROUPING() 判定后输出哨兵 '__ALL__'（不用 IFNULL，避免把真实数据中的 NULL 维度与汇总行混淆）。
+        输出行：(project, type) 明细；(project, ALL) 项目小计；(ALL, type) 类型小计；(ALL, ALL) 总计。
+    -->
+    <select id="aggregateByProjectTypeMonth" parameterType="map" resultType="map">
         SELECT
-            COALESCE(project, 'ALL')                 AS project,
-            COALESCE(resource_type, 'ALL')           AS resourceType,
-            DATE_FORMAT(billing_month, '%Y-%m')      AS billingMonth,
-            SUM(amount)                              AS total
+            CASE WHEN GROUPING(project) = 1 THEN '__ALL__' ELSE project END                AS project,
+            CASE WHEN GROUPING(resource_type) = 1 THEN '__ALL__' ELSE resource_type END    AS resourceType,
+            CAST(SUM(amount) AS DECIMAL(14,2))                                             AS total
         FROM cost_record
-        <where>
-            <if test="month != null">
-                DATE_FORMAT(billing_month, '%Y-%m') = #{month}
-            </if>
-        </where>
-        GROUP BY project, resource_type, billing_month WITH ROLLUP
+        WHERE billing_month = #{month}
+        <if test="project != null">AND project = #{project}</if>
+        <if test="resourceType != null">AND resource_type = #{resourceType}</if>
+        GROUP BY project, resource_type WITH ROLLUP
+    </select>
+
+    <select id="trendByMonth" parameterType="map" resultType="map">
+        SELECT
+            DATE_FORMAT(billing_month, '%Y-%m')      AS month,
+            CAST(SUM(amount) AS DECIMAL(14,2))       AS total
+        FROM cost_record
+        WHERE billing_month BETWEEN #{from} AND #{to}
+        <if test="project != null">AND project = #{project}</if>
+        <if test="resourceType != null">AND resource_type = #{resourceType}</if>
+        GROUP BY billing_month
+        ORDER BY billing_month
     </select>
 </mapper>

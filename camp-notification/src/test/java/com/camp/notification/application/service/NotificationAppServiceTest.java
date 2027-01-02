@@ -158,4 +158,17 @@ class NotificationAppServiceTest {
         assertEquals("p1:2027-01", msg.refKey());
         assertEquals("项目 p1 在 2027-01 的费用 120.50 已超过预算 100.00。", msg.content());
     }
+
+    @Test
+    void budgetListenerDeduplicatesSameProjectAndMonth() {
+        NotificationListener l = listener(7);
+        l.onBudgetExceeded(new BudgetExceededEvent("p1", "2027-01", Money.of("100.00"), Money.of("120.50"), "finance"));
+        // 导入后定时复核再次触发同一项目同月超支 → 不重发
+        l.onBudgetExceeded(new BudgetExceededEvent("p1", "2027-01", Money.of("100.00"), Money.of("150.00"), "finance"));
+        assertEquals(1, stored.size());
+        // 其他项目或账期照常发送
+        l.onBudgetExceeded(new BudgetExceededEvent("p1", "2027-02", Money.of("100.00"), Money.of("120.50"), "finance"));
+        l.onBudgetExceeded(new BudgetExceededEvent("p2", "2027-01", Money.of("100.00"), Money.of("120.50"), "finance"));
+        assertEquals(3, stored.size());
+    }
 }

@@ -25,6 +25,7 @@ public class NotificationListener {
 
     private static final Logger log = LoggerFactory.getLogger(NotificationListener.class);
     private static final String TEMPLATE_IDLE_WARNING = "IDLE_WARNING";
+    private static final String TEMPLATE_BUDGET_EXCEEDED = "BUDGET_EXCEEDED";
 
     private final NotificationAppService notificationAppService;
     private final NotifyMessageRepository messageRepository;
@@ -61,14 +62,24 @@ public class NotificationListener {
                 event.providerResourceId(), receiver, event.newlyIdle(), !event.newlyIdle());
     }
 
+    /**
+     * 超支预警去重：同一项目同一账期只提醒一次（refKey = project:month），
+     * 导入后定时复核或重复导入再次触发判定时不重复发送。
+     */
     @EventListener
     public void onBudgetExceeded(BudgetExceededEvent event) {
+        String refKey = event.project() + ":" + event.month();
+        if (messageRepository.findLatestSentAt(TEMPLATE_BUDGET_EXCEEDED, event.receiver(), refKey).isPresent()) {
+            log.debug("[通知] 超支预警已发送过，跳过 project={} month={} receiver={}",
+                    event.project(), event.month(), event.receiver());
+            return;
+        }
         Map<String, String> vars = new HashMap<>();
         vars.put("project", event.project());
         vars.put("month", event.month());
         vars.put("actual", event.actual() == null ? "" : event.actual().amount().toPlainString());
         vars.put("budget", event.budget() == null ? "" : event.budget().amount().toPlainString());
-        notificationAppService.send("BUDGET_EXCEEDED", event.receiver(), vars, event.project() + ":" + event.month());
-        log.debug("[通知] 超支预警已发送 project={} month={}", event.project(), event.month());
+        notificationAppService.send(TEMPLATE_BUDGET_EXCEEDED, event.receiver(), vars, refKey);
+        log.info("[通知] 超支预警已发送 project={} month={} receiver={}", event.project(), event.month(), event.receiver());
     }
 }
