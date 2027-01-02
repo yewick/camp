@@ -17,6 +17,11 @@ mybatis:
 server:
   port: 8080
 
+logging:
+  file:
+    # 日志落盘目录（相对启动目录）；实际分卷/命名规则见 logback-spring.xml
+    path: docs/logs
+
 management:
   endpoints:
     web:

@@ -1,0 +1,55 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  日志配置：控制台 + 文件（docs/logs/yyyy/MM/dd/camp-yyyy-MM-dd-NN.log）。
+  文件按日期分目录、按日期命名，单文件超过 10MB 自动按 -01、-02 序号分卷。
+  路径相对于应用启动目录，约定在仓库根目录启动，即落入 <repo>/docs/logs/。
+-->
+<configuration>
+    <include resource="org/springframework/boot/logging/logback/defaults.xml"/>
+
+    <property name="FILE_LOG_ROOT" value="${LOG_PATH:-docs/logs}"/>
+    <property name="CAMP_FILE_LOG_PATTERN"
+              value="%d{yyyy-MM-dd HH:mm:ss.SSS} %-5level [%thread] %logger{36} - %msg%n"/>
+
+    <!-- 控制台：DEBUG 也可见 -->
+    <appender name="CONSOLE" class="ch.qos.logback.core.ConsoleAppender">
+        <encoder>
+            <pattern>${CONSOLE_LOG_PATTERN}</pattern>
+            <charset>${CONSOLE_LOG_CHARSET}</charset>
+        </encoder>
+    </appender>
+
+    <!-- 文件：只落 INFO 及以上，按日期目录 + 日期文件 + 大小分卷 -->
+    <appender name="FILE" class="ch.qos.logback.core.rolling.RollingFileAppender">
+        <filter class="ch.qos.logback.classic.filter.ThresholdFilter">
+            <level>INFO</level>
+        </filter>
+        <rollingPolicy class="ch.qos.logback.core.rolling.SizeAndTimeBasedRollingPolicy">
+            <!-- 日期目录用一对括号合并为一个复合转换词，保证按天滚动；%2i 为两位零填充分卷序号（01、02…） -->
+            <fileNamePattern>${FILE_LOG_ROOT}/%d{yyyy/MM/dd}/camp-%d{yyyy-MM-dd}-%2i.log</fileNamePattern>
+            <maxFileSize>10MB</maxFileSize>
+            <maxHistory>30</maxHistory>
+            <totalSizeCap>1GB</totalSizeCap>
+        </rollingPolicy>
+        <encoder>
+            <pattern>${CAMP_FILE_LOG_PATTERN}</pattern>
+            <charset>UTF-8</charset>
+        </encoder>
+    </appender>
+
+    <!-- 业务代码 DEBUG（控制台可见；文件侧被 ThresholdFilter 过滤到 INFO） -->
+    <logger name="com.camp" level="DEBUG"/>
+    <!-- MyBatis Mapper 的 SQL 日志保持 INFO，避免刷屏 -->
+    <logger name="com.camp.resource.infrastructure.persistence" level="INFO"/>
+    <logger name="com.camp.ticket.infrastructure.persistence" level="INFO"/>
+    <logger name="com.camp.cost.infrastructure.persistence" level="INFO"/>
+
+    <logger name="org.springframework" level="INFO"/>
+    <logger name="com.zaxxer" level="INFO"/>
+    <logger name="org.mybatis" level="INFO"/>
+
+    <root level="INFO">
+        <appender-ref ref="CONSOLE"/>
+        <appender-ref ref="FILE"/>
+    </root>
+</configuration>

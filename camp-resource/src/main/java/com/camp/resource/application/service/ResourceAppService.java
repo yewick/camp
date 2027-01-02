@@ -13,6 +13,8 @@ import com.camp.shared.model.NotFoundException;
 import com.camp.shared.port.CloudResourceSnapshot;
 import com.camp.shared.port.NotifyPort;
 import com.camp.shared.port.ResourceType;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -25,6 +27,7 @@ import java.util.Map;
 public class ResourceAppService implements ExpiryReminderPort {
 
     private static final int EXPIRY_WINDOW_DAYS = 30;
+    private static final Logger log = LoggerFactory.getLogger(ResourceAppService.class);
 
     private final CloudResourceRepository repository;
     private final ResourceTagRepository tagRepository;
@@ -39,18 +42,24 @@ public class ResourceAppService implements ExpiryReminderPort {
 
     @Transactional(readOnly = true)
     public PageResult<CloudResource> search(ResourceFilter filter, int page, int size) {
-        return repository.search(filter, page, size);
+        PageResult<CloudResource> result = repository.search(filter, page, size);
+        log.debug("[查询] 资源列表 filter={} page={} size={} total={}", filter, page, size, result.total());
+        return result;
     }
 
     @Transactional(readOnly = true)
     public List<CloudResource> listAll() {
-        return repository.findAll();
+        List<CloudResource> all = repository.findAll();
+        log.debug("[查询] 全部资源 count={}", all.size());
+        return all;
     }
 
     @Transactional(readOnly = true)
     public CloudResource getById(Long id) {
-        return repository.findById(id)
+        CloudResource resource = repository.findById(id)
                 .orElseThrow(() -> new NotFoundException("资源不存在: " + id));
+        log.debug("[查询] 资源详情 id={} name={}", resource.getId(), resource.getName());
+        return resource;
     }
 
     /** 手工登记资源（唯一键冲突时刷新已有记录）。标签同步写入独立标签表。 */
@@ -61,7 +70,8 @@ public class ResourceAppService implements ExpiryReminderPort {
                                   Map<String, String> tags) {
         CloudResourceSnapshot snapshot = new CloudResourceSnapshot(
                 accountId, providerResourceId, name, type, region, spec, monthlyCost, expireDate, tags);
-        CloudResource resource = repository.findByAccountAndProviderId(accountId, providerResourceId)
+        var existingOpt = repository.findByAccountAndProviderId(accountId, providerResourceId);
+        CloudResource resource = existingOpt
                 .map(existing -> {
                     existing.refreshFrom(snapshot);
                     return existing;
@@ -70,6 +80,8 @@ public class ResourceAppService implements ExpiryReminderPort {
         resource.assignTo(project, environment, owner);
         repository.save(resource);
         syncTags(resource);
+        log.info("[新增] 资源登记{} id={} account={} providerId={} type={}",
+                existingOpt.isPresent() ? "（已存在，刷新）" : "", resource.getId(), accountId, providerResourceId, type);
         return resource;
     }
 
@@ -78,12 +90,16 @@ public class ResourceAppService implements ExpiryReminderPort {
                               String name, String region, String spec, Money monthlyCost,
                               LocalDate expireDate, Map<String, String> tags) {
         CloudResource resource = getById(id);
+        String oldProject = resource.getProject();
+        String oldOwner = resource.getOwner();
         resource.edit(project, environment, owner, tags);
         resource.updateSpec(name, region, spec, monthlyCost, expireDate, null);
         repository.save(resource);
         if (tags != null) {
             syncTags(resource);
         }
+        log.info("[修改] 资源编辑 id={} project={}->{} owner={}->{} tagsUpdated={}",
+                id, oldProject, resource.getProject(), oldOwner, resource.getOwner(), tags != null);
         return resource;
     }
 
@@ -94,6 +110,7 @@ public class ResourceAppService implements ExpiryReminderPort {
         ResourceTag tag = resource.putTag(key, value);
         repository.save(resource);
         tagRepository.save(id, tag);
+        log.info("[新增] 资源标签 id={} key={} value={}", id, key, value);
         return resource;
     }
 
@@ -104,19 +121,24 @@ public class ResourceAppService implements ExpiryReminderPort {
         resource.removeTag(key);
         repository.save(resource);
         tagRepository.deleteByKey(id, key);
+        log.info("[删除] 资源标签 id={} key={}", id, key);
         return resource;
     }
 
     /** 标签统计：key -> 出现次数。 */
     @Transactional(readOnly = true)
     public Map<String, Long> tagKeyStats() {
-        return tagRepository.countByKey();
+        Map<String, Long> stats = tagRepository.countByKey();
+        log.debug("[查询] 标签 key 统计 keys={}", stats.size());
+        return stats;
     }
 
     /** 标签统计：key -> value -> 出现次数。 */
     @Transactional(readOnly = true)
     public Map<String, Map<String, Long>> tagKeyValueStats() {
-        return tagRepository.countByKeyValue();
+        Map<String, Map<String, Long>> stats = tagRepository.countByKeyValue();
+        log.debug("[查询] 标签 key-value 统计 keys={}", stats.size());
+        return stats;
     }
 
     /** 把聚合上的全部标签同步到独立标签表（覆盖式）。 */
@@ -133,8 +155,10 @@ public class ResourceAppService implements ExpiryReminderPort {
     @Transactional
     public CloudResource transitStatus(Long id, String targetStatus) {
         CloudResource resource = getById(id);
+        ResourceStatus from = resource.getStatus();
         resource.transitTo(ResourceStatus.valueOf(targetStatus));
         repository.save(resource);
+        log.info("[修改] 资源状态流转 id={} {} -> {}", id, from, resource.getStatus());
         return resource;
     }
 
@@ -143,6 +167,7 @@ public class ResourceAppService implements ExpiryReminderPort {
         CloudResource resource = getById(id);
         tagRepository.deleteAll(id);
         repository.delete(resource);
+        log.info("[删除] 资源删除 id={} name={} account={}", id, resource.getName(), resource.getAccountId());
     }
 
     /** 到期提醒：临期（30 天内）资源通知负责人，返回提醒数量。 */
@@ -156,6 +181,7 @@ public class ResourceAppService implements ExpiryReminderPort {
                             "accountId", resource.getAccountId(),
                             "expireDate", String.valueOf(resource.getExpireDate())));
         }
+        log.info("[操作] 到期提醒发送完成 窗口={}天 提醒数={}", EXPIRY_WINDOW_DAYS, expiring.size());
         return expiring.size();
     }
 }
