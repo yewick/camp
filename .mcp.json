@@ -1,0 +1,11 @@
+{
+  "mcpServers": {
+    "apifox": {
+      "command": "npx",
+      "args": ["-y", "apifox-mcp-server@latest"],
+      "env": {
+        "APIFOX_ACCESS_TOKEN": "${APIFOX_ACCESS_TOKEN}"
+      }
+    }
+  }
+}
