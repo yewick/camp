@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.camp.notification.infrastructure.persistence.NotifyTemplateMapper">
+
+    <select id="selectByCode" parameterType="string" resultType="map">
+        SELECT code, title, body FROM notify_template WHERE code = #{code}
+    </select>
+
+    <select id="selectAll" resultType="map">
+        SELECT code, title, body FROM notify_template ORDER BY code
+    </select>
+
+    <insert id="upsert" parameterType="map">
+        INSERT INTO notify_template (code, title, body)
+        VALUES (#{code}, #{title}, #{body})
+        ON DUPLICATE KEY UPDATE title = VALUES(title), body = VALUES(body)
+    </insert>
+
+    <delete id="deleteByCode" parameterType="string">
+        DELETE FROM notify_template WHERE code = #{code}
+    </delete>
+</mapper>

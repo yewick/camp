@@ -1,0 +1,30 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.camp.idle.infrastructure.persistence.IdleRecordMapper">
+
+    <sql id="columns">
+        id, account_id, provider_resource_id, resource_name, rule_id, rule_name,
+        metrics_json, detected_on
+    </sql>
+
+    <insert id="insert" parameterType="map" useGeneratedKeys="true" keyProperty="id" keyColumn="id">
+        INSERT INTO idle_record (account_id, provider_resource_id, resource_name, rule_id, rule_name,
+                                 metrics_json, detected_on)
+        VALUES (#{accountId}, #{providerResourceId}, #{resourceName}, #{ruleId}, #{ruleName},
+                #{metricsJson}, #{detectedOn})
+    </insert>
+
+    <select id="selectById" parameterType="long" resultType="map">
+        SELECT <include refid="columns"/> FROM idle_record WHERE id = #{id}
+    </select>
+
+    <select id="search" parameterType="map" resultType="map">
+        SELECT <include refid="columns"/> FROM idle_record
+        <where>
+            <if test="accountId != null and accountId != ''">AND account_id = #{accountId}</if>
+            <if test="providerResourceId != null and providerResourceId != ''">AND provider_resource_id = #{providerResourceId}</if>
+            <if test="detectedOn != null">AND detected_on = #{detectedOn}</if>
+        </where>
+        ORDER BY id DESC
+    </select>
+</mapper>

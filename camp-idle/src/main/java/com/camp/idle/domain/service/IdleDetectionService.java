@@ -15,13 +15,13 @@ public class IdleDetectionService {
     public boolean isIdle(IdleRule rule, List<DailyMetric> metrics) {
         List<DailyMetric> recent = metrics.stream()
                 .sorted(Comparator.comparing(DailyMetric::date).reversed())
-                .limit(rule.consecutiveDays())
+                .limit(rule.getConsecutiveDays())
                 .toList();
-        if (recent.size() < rule.consecutiveDays()) {
+        if (recent.size() < rule.getConsecutiveDays()) {
             return false;
         }
         return recent.stream().allMatch(m ->
-                m.avgCpuPercent() < rule.cpuThresholdPercent()
-                        && m.avgConnections() < rule.connectionThreshold());
+                m.avgCpuPercent() < rule.getCpuThresholdPercent()
+                        && m.avgConnections() < rule.getConnectionThreshold());
     }
 }

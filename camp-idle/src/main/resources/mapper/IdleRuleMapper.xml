@@ -1,0 +1,42 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.camp.idle.infrastructure.persistence.IdleRuleMapper">
+
+    <sql id="columns">
+        id, name, resource_type, consecutive_days, cpu_threshold_percent, connection_threshold, enabled
+    </sql>
+
+    <select id="selectAll" resultType="map">
+        SELECT <include refid="columns"/> FROM idle_rule ORDER BY id
+    </select>
+
+    <select id="selectEnabled" resultType="map">
+        SELECT <include refid="columns"/> FROM idle_rule WHERE enabled = 1 ORDER BY id
+    </select>
+
+    <select id="selectById" parameterType="long" resultType="map">
+        SELECT <include refid="columns"/> FROM idle_rule WHERE id = #{id}
+    </select>
+
+    <insert id="insert" parameterType="map" useGeneratedKeys="true" keyProperty="id" keyColumn="id">
+        INSERT INTO idle_rule (name, resource_type, consecutive_days, cpu_threshold_percent,
+                               connection_threshold, enabled)
+        VALUES (#{name}, #{resourceType}, #{consecutiveDays}, #{cpuThresholdPercent},
+                #{connectionThreshold}, #{enabled})
+    </insert>
+
+    <update id="update" parameterType="map">
+        UPDATE idle_rule
+        SET name = #{name},
+            resource_type = #{resourceType},
+            consecutive_days = #{consecutiveDays},
+            cpu_threshold_percent = #{cpuThresholdPercent},
+            connection_threshold = #{connectionThreshold},
+            enabled = #{enabled}
+        WHERE id = #{id}
+    </update>
+
+    <delete id="deleteById" parameterType="long">
+        DELETE FROM idle_rule WHERE id = #{id}
+    </delete>
+</mapper>
