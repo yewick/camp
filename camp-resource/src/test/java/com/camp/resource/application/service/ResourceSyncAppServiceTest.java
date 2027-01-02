@@ -101,6 +101,11 @@ class ResourceSyncAppServiceTest {
 
             @Override
             public void executeLifecycleAction(LifecycleAction action) { }
+
+            @Override
+            public CloudActionReceipt executeResourceLifecycle(String resourceRef, ActionType type) {
+                return new CloudActionReceipt("MOCK-" + type + "-1", "ok");
+            }
         };
     }
 

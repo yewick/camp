@@ -4,6 +4,9 @@ import com.camp.notification.domain.repository.NotifyMessageRepository;
 import com.camp.notification.domain.service.IdleWarningPolicy;
 import com.camp.shared.event.BudgetExceededEvent;
 import com.camp.shared.event.IdleDetectedEvent;
+import com.camp.shared.event.TicketApprovedEvent;
+import com.camp.shared.event.TicketStatusChangedEvent;
+import com.camp.shared.port.TicketType;
 import com.camp.shared.port.NotifyPort;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -26,6 +29,9 @@ public class NotificationListener {
     private static final Logger log = LoggerFactory.getLogger(NotificationListener.class);
     private static final String TEMPLATE_IDLE_WARNING = "IDLE_WARNING";
     private static final String TEMPLATE_BUDGET_EXCEEDED = "BUDGET_EXCEEDED";
+    private static final String TEMPLATE_TICKET_APPROVED = "TICKET_APPROVED";
+    private static final String TEMPLATE_TICKET_REJECTED = "TICKET_REJECTED";
+    private static final String TEMPLATE_TICKET_EXECUTED = "TICKET_EXECUTED";
 
     private final NotificationAppService notificationAppService;
     private final NotifyMessageRepository messageRepository;
@@ -81,5 +87,49 @@ public class NotificationListener {
         vars.put("budget", event.budget() == null ? "" : event.budget().amount().toPlainString());
         notificationAppService.send(TEMPLATE_BUDGET_EXCEEDED, event.receiver(), vars, refKey);
         log.info("[通知] 超支预警已发送 project={} month={} receiver={}", event.project(), event.month(), event.receiver());
+    }
+
+    /** 工单审批通过 → 通知申请人（refKey = ticketId:APPROVED，同一工单同一节点只发一次）。 */
+    @EventListener
+    public void onTicketApproved(TicketApprovedEvent event) {
+        String refKey = event.ticketId() + ":APPROVED";
+        if (messageRepository.findLatestSentAt(TEMPLATE_TICKET_APPROVED, event.applicant(), refKey).isPresent()) {
+            log.debug("[通知] 工单审批通过通知已发送过，跳过 ticketId={}", event.ticketId());
+            return;
+        }
+        Map<String, String> vars = ticketVars(event.ticketId(), event.type(), event.resourceId(), event.operator());
+        vars.put("comment", event.comment() == null || event.comment().isBlank() ? "" : "意见：" + event.comment());
+        notificationAppService.send(TEMPLATE_TICKET_APPROVED, event.applicant(), vars, refKey);
+        log.info("[通知] 工单审批通过通知已发送 ticketId={} applicant={}", event.ticketId(), event.applicant());
+    }
+
+    /** 工单状态流转（驳回/开通/续费/释放）→ 通知申请人，每个节点只发一次。 */
+    @EventListener
+    public void onTicketStatusChanged(TicketStatusChangedEvent event) {
+        boolean rejected = "REJECTED".equals(event.toStatus());
+        String template = rejected ? TEMPLATE_TICKET_REJECTED : TEMPLATE_TICKET_EXECUTED;
+        String refKey = event.ticketId() + ":" + event.toStatus();
+        if (messageRepository.findLatestSentAt(template, event.applicant(), refKey).isPresent()) {
+            log.debug("[通知] 工单状态通知已发送过，跳过 ticketId={} to={}", event.ticketId(), event.toStatus());
+            return;
+        }
+        Map<String, String> vars = ticketVars(event.ticketId(), event.type(), event.resourceId(), event.operator());
+        if (rejected) {
+            vars.put("comment", event.comment() == null || event.comment().isBlank() ? "未填写" : event.comment());
+        } else {
+            vars.put("result", event.comment() == null || event.comment().isBlank() ? event.toStatus() : event.comment());
+        }
+        notificationAppService.send(template, event.applicant(), vars, refKey);
+        log.info("[通知] 工单状态通知已发送 ticketId={} template={} applicant={}",
+                event.ticketId(), template, event.applicant());
+    }
+
+    private Map<String, String> ticketVars(Long ticketId, TicketType type, String resourceId, String operator) {
+        Map<String, String> vars = new HashMap<>();
+        vars.put("ticketId", String.valueOf(ticketId));
+        vars.put("type", type == null ? "" : type.name());
+        vars.put("resourceId", resourceId == null ? "" : resourceId);
+        vars.put("operator", operator == null || operator.isBlank() ? "system" : operator);
+        return vars;
     }
 }

@@ -2,27 +2,50 @@
 <!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
 <mapper namespace="com.camp.ticket.infrastructure.persistence.LifecycleTicketMapper">
 
+    <sql id="columns">
+        id, type, applicant, resource_id, reason, status, created_at, updated_at
+    </sql>
+
     <select id="selectById" parameterType="long" resultType="map">
-        SELECT id, applicant, resource_id, status, created_at, updated_at
-        FROM lifecycle_ticket WHERE id = #{id}
+        SELECT <include refid="columns"/> FROM lifecycle_ticket WHERE id = #{id}
+    </select>
+
+    <select id="search" parameterType="map" resultType="map">
+        SELECT <include refid="columns"/> FROM lifecycle_ticket
+        <where>
+            <if test="status != null and status != ''">AND status = #{status}</if>
+            <if test="type != null and type != ''">AND type = #{type}</if>
+            <if test="applicant != null and applicant != ''">AND applicant = #{applicant}</if>
+            <if test="resourceId != null and resourceId != ''">AND resource_id = #{resourceId}</if>
+        </where>
+        ORDER BY id DESC
     </select>
 
     <insert id="insert" parameterType="map" useGeneratedKeys="true" keyProperty="id" keyColumn="id">
-        INSERT INTO lifecycle_ticket (applicant, resource_id, status)
-        VALUES (#{applicant}, #{resourceId}, #{status})
+        INSERT INTO lifecycle_ticket (type, applicant, resource_id, reason, status, created_at)
+        VALUES (#{type}, #{applicant}, #{resourceId}, #{reason}, #{status}, #{createdAt})
     </insert>
 
-    <update id="updateStatus" parameterType="map">
-        UPDATE lifecycle_ticket SET status = #{status} WHERE id = #{id}
+    <update id="update" parameterType="map">
+        UPDATE lifecycle_ticket SET status = #{status}, reason = #{reason} WHERE id = #{id}
     </update>
 
+    <delete id="deleteById" parameterType="long">
+        DELETE FROM lifecycle_ticket WHERE id = #{id}
+    </delete>
+
     <select id="selectActionsByTicketId" parameterType="long" resultType="map">
-        SELECT id, ticket_id, from_status, to_status, operator, comment, acted_at
+        SELECT id, ticket_id, from_status, to_status, operator, comment, acted_at, external_ref
         FROM ticket_action WHERE ticket_id = #{ticketId} ORDER BY id
     </select>
 
+
     <insert id="insertAction" parameterType="map">
-        INSERT INTO ticket_action (ticket_id, from_status, to_status, operator, comment, acted_at)
-        VALUES (#{ticketId}, #{fromStatus}, #{toStatus}, #{operator}, #{comment}, #{actedAt})
+        INSERT INTO ticket_action (ticket_id, from_status, to_status, operator, comment, acted_at, external_ref)
+        VALUES (#{ticketId}, #{fromStatus}, #{toStatus}, #{operator}, #{comment}, #{actedAt}, #{externalRef})
     </insert>
+
+    <delete id="deleteActionsByTicketId" parameterType="long">
+        DELETE FROM ticket_action WHERE ticket_id = #{ticketId}
+    </delete>
 </mapper>

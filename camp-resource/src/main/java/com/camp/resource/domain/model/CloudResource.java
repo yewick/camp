@@ -109,6 +109,26 @@ public class CloudResource {
         this.status = target;
     }
 
+    /** 续费：到期日更新为新的日期（不经过状态机）。 */
+    public void renewExpireDate(LocalDate newExpireDate) {
+        this.expireDate = newExpireDate;
+    }
+
+    /**
+     * 审批驱动的流转（工单审批通过 → PENDING_CONFIRM，工单释放 → RELEASED）：
+     * 已有审批依据，跳过了“疑似闲置 → 待确认”的人工链路，因此不受转移表逐步约束，
+     * 但仍拒绝从已释放状态再次流转，以及非审批驱动目标。
+     */
+    public void applyApprovalTransit(ResourceStatus target) {
+        if (target != ResourceStatus.PENDING_CONFIRM && target != ResourceStatus.RELEASED) {
+            throw new IllegalArgumentException("审批驱动流转仅支持 PENDING_CONFIRM / RELEASED: " + target);
+        }
+        if (status == ResourceStatus.RELEASED) {
+            throw new IllegalStateException("资源 " + providerResourceId + " 已释放，不允许再流转到 " + target);
+        }
+        this.status = target;
+    }
+
     public boolean isExpiringWithin(LocalDate today, int days) {
         return expireDate != null && !today.isAfter(expireDate)
                 && !expireDate.isAfter(today.plusDays(days));
