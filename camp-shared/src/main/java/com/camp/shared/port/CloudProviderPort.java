@@ -14,7 +14,17 @@ public interface CloudProviderPort {
     /** 资源生命周期动作：开通、续费、释放。 */
     void executeLifecycleAction(LifecycleAction action);
 
+    /**
+     * 按资源自身唯一标识执行生命周期动作（释放/续费无需提前知道账号），
+     * 返回云侧执行结果，供工单流水记录回执；未知资源抛 {@link IllegalStateException}。
+     */
+    CloudActionReceipt executeResourceLifecycle(String resourceRef, ActionType type);
+
     record LifecycleAction(String accountId, String providerResourceId, ActionType type) {
+    }
+
+    /** 云侧执行回执：externalRef 为云侧动作单号，summary 为结果摘要。 */
+    record CloudActionReceipt(String externalRef, String summary) {
     }
 
     enum ActionType {

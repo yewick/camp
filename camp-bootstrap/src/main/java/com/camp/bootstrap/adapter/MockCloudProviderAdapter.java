@@ -4,15 +4,20 @@ import com.camp.shared.model.Money;
 import com.camp.shared.port.CloudProviderPort;
 import com.camp.shared.port.CloudResourceSnapshot;
 import com.camp.shared.port.ResourceType;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Component;
 
 import java.time.LocalDate;
 import java.util.List;
 import java.util.Map;
+import java.util.UUID;
 
 /** 云厂商 API 的 Mock 适配器：按账号返回固定的演示数据集。 */
 @Component
 public class MockCloudProviderAdapter implements CloudProviderPort {
+
+    private static final Logger log = LoggerFactory.getLogger(MockCloudProviderAdapter.class);
 
     private static final Map<String, List<CloudResourceSnapshot>> DATASET = Map.of(
             "acc-prod-01", List.of(
@@ -44,6 +49,18 @@ public class MockCloudProviderAdapter implements CloudProviderPort {
 
     @Override
     public void executeLifecycleAction(LifecycleAction action) {
-        // Mock：直接成功，M5 接入工单执行
+        log.info("[Mock云厂商] 生命周期动作 account={} resource={} action={}",
+                action.accountId(), action.providerResourceId(), action.type());
+    }
+
+    /** Mock 执行：语义校验通过即返回成功回执（不开通真实资源），单号形如 MOCK-PROVISION-xxxx。 */
+    @Override
+    public CloudActionReceipt executeResourceLifecycle(String resourceRef, ActionType type) {
+        if (resourceRef == null || resourceRef.isBlank()) {
+            throw new IllegalStateException("云侧资源标识不能为空");
+        }
+        String externalRef = "MOCK-" + type.name() + "-" + UUID.randomUUID().toString().substring(0, 8).toUpperCase();
+        log.info("[Mock云厂商] 执行生命周期动作 resource={} action={} receipt={}", resourceRef, type, externalRef);
+        return new CloudActionReceipt(externalRef, "mock " + type.name().toLowerCase() + " ok");
     }
 }

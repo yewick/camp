@@ -69,7 +69,13 @@ domain（聚合根、值对象、领域服务、仓储接口 —— 无 Spring �
 | GET | `/api/resources/tags/stats-by-value` | 标签统计：key → value → 次数 |
 | POST | `/api/resources/remind-expiring` | 触发临期（30 天）到期提醒 |
 | GET | `/api/cost/board?month=YYYY-MM` | 成本看板聚合（项目×类型×月份） |
-| POST | `/api/tickets` · `/api/tickets/{id}/approve` | 工单申请 / 审批（骨架） |
+| GET | `/api/tickets?status=&type=&applicant=&resourceId=` | 工单列表（按状态/类型/申请人/资源筛选） |
+| GET | `/api/tickets/{id}` | 工单详情（含 申请→审批→开通→续费/释放 时间线） |
+| POST | `/api/tickets` | 申请工单 `{"type":"RELEASE","applicant":"zhangwei","resourceId":"i-0a1b2c3d","reason":"业务下线"}`，type 缺省 APPLY |
+| PUT | `/api/tickets/{id}` | 编辑工单原因（仅申请中） |
+| DELETE | `/api/tickets/{id}` | 删除工单（仅驳回的工单） |
+| POST | `/api/tickets/{id}/approve` · `/reject` | 审批通过 / 驳回（幂等；通过后发布 `TicketApprovedEvent`） |
+| POST | `/api/tickets/{id}/execute` | 执行工单：调用 Mock 云 API 开通/续费/释放并联动资源状态（幂等） |
 
 定时任务：`02:00` 全账号同步、`09:00` 到期提醒（`camp-bootstrap/schedule/ResourceSyncJob`）。
 

@@ -7,6 +7,9 @@ import com.camp.notification.domain.repository.NotifyMessageRepository;
 import com.camp.notification.domain.repository.NotifyTemplateRepository;
 import com.camp.shared.event.BudgetExceededEvent;
 import com.camp.shared.event.IdleDetectedEvent;
+import com.camp.shared.event.TicketApprovedEvent;
+import com.camp.shared.event.TicketStatusChangedEvent;
+import com.camp.shared.port.TicketType;
 import com.camp.shared.model.Money;
 import org.junit.jupiter.api.Test;
 
@@ -29,7 +32,13 @@ class NotificationAppServiceTest {
             "IDLE_WARNING", new NotifyTemplate("IDLE_WARNING", "疑似闲置资源预警",
                     "资源 {resourceName}（{accountId}）连续 {days} 天低于阈值"),
             "BUDGET_EXCEEDED", new NotifyTemplate("BUDGET_EXCEEDED", "预算超支预警",
-                    "项目 {project} 在 {month} 的费用 {actual} 已超过预算 {budget}。")));
+                    "项目 {project} 在 {month} 的费用 {actual} 已超过预算 {budget}。"),
+            "TICKET_APPROVED", new NotifyTemplate("TICKET_APPROVED", "工单审批通过",
+                    "您提交的工单 #{ticketId}（{type}，资源 {resourceId}）已由 {operator} 审批通过。{comment}"),
+            "TICKET_REJECTED", new NotifyTemplate("TICKET_REJECTED", "工单被驳回",
+                    "您提交的工单 #{ticketId}（{type}，资源 {resourceId}）被 {operator} 驳回。原因：{comment}"),
+            "TICKET_EXECUTED", new NotifyTemplate("TICKET_EXECUTED", "工单已执行",
+                    "您的工单 #{ticketId}（{type}，资源 {resourceId}）已执行完成：{result}。")));
     private final List<NotifyMessage> stored = new ArrayList<>();
     private final List<NotifyMessage> mailed = new ArrayList<>();
     private final List<String> channelsUsed = new ArrayList<>();
@@ -170,5 +179,37 @@ class NotificationAppServiceTest {
         l.onBudgetExceeded(new BudgetExceededEvent("p1", "2027-02", Money.of("100.00"), Money.of("120.50"), "finance"));
         l.onBudgetExceeded(new BudgetExceededEvent("p2", "2027-01", Money.of("100.00"), Money.of("120.50"), "finance"));
         assertEquals(3, stored.size());
+    }
+
+    @Test
+    void ticketApprovedListenerNotifiesApplicantOnce() {
+        NotificationListener l = listener(7);
+        TicketApprovedEvent event = new TicketApprovedEvent(12L, TicketType.RELEASE, "zhangwei", "i-1", "bob", "同意");
+        l.onTicketApproved(event);
+        l.onTicketApproved(event);
+
+        assertEquals(1, stored.size());
+        NotifyMessage msg = stored.get(0);
+        assertEquals("TICKET_APPROVED", msg.templateCode());
+        assertEquals("zhangwei", msg.receiver());
+        assertEquals("12:APPROVED", msg.refKey());
+        assertEquals("您提交的工单 #12（RELEASE，资源 i-1）已由 bob 审批通过。意见：同意", msg.content());
+    }
+
+    @Test
+    void ticketStatusChangedListenerRendersRejectedAndExecuted() {
+        NotificationListener l = listener(7);
+        l.onTicketStatusChanged(new TicketStatusChangedEvent(13L, TicketType.APPLY, "APPLYING", "REJECTED",
+                "alice", "i-2", "admin", "预算不足"));
+        l.onTicketStatusChanged(new TicketStatusChangedEvent(13L, TicketType.APPLY, "APPLYING", "REJECTED",
+                "alice", "i-2", "admin", "预算不足"));
+        l.onTicketStatusChanged(new TicketStatusChangedEvent(14L, TicketType.RELEASE, "APPROVED", "RELEASED",
+                "zhangwei", "i-1", "system", "释放完成 MOCK-RELEASE-1"));
+
+        assertEquals(2, stored.size(), "同一节点重复事件去重");
+        assertEquals("TICKET_REJECTED", stored.get(0).templateCode());
+        assertEquals("您提交的工单 #13（APPLY，资源 i-2）被 admin 驳回。原因：预算不足", stored.get(0).content());
+        assertEquals("TICKET_EXECUTED", stored.get(1).templateCode());
+        assertEquals("您的工单 #14（RELEASE，资源 i-1）已执行完成：释放完成 MOCK-RELEASE-1。", stored.get(1).content());
     }
 }

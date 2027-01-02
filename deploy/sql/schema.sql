@@ -43,26 +43,33 @@ CREATE TABLE IF NOT EXISTS cost_record (
 ) ENGINE = InnoDB;
 -- M4 成本导入：billing_month 存当月 1 日；Mock 账单已按 项目 × 资源类型 聚合，同月重复导入先删后插覆盖；看板聚合按月 GROUP BY project, resource_type WITH ROLLUP。
 
--- 工单与流程流水（M5 使用，先建表）
+-- 工单与流程流水（M5）：type 为 APPLY/PROVISION/RENEW/RELEASE；external_ref 为云侧执行回执单号
 CREATE TABLE IF NOT EXISTS lifecycle_ticket (
-    id          BIGINT AUTO_INCREMENT PRIMARY KEY,
-    applicant   VARCHAR(128) NOT NULL,
-    resource_id VARCHAR(128) NOT NULL,
-    status      VARCHAR(32)  NOT NULL,
-    created_at  TIMESTAMP    NOT NULL DEFAULT CURRENT_TIMESTAMP,
-    updated_at  TIMESTAMP    NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP
+    id           BIGINT AUTO_INCREMENT PRIMARY KEY,
+    type         VARCHAR(16)  NOT NULL DEFAULT 'APPLY',
+    applicant    VARCHAR(128) NOT NULL,
+    resource_id  VARCHAR(128) NOT NULL,
+    reason       VARCHAR(512),
+    status       VARCHAR(32)  NOT NULL,
+    created_at   TIMESTAMP    NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    updated_at   TIMESTAMP    NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+    KEY idx_status (status),
+    KEY idx_resource_id (resource_id)
 ) ENGINE = InnoDB;
 
 CREATE TABLE IF NOT EXISTS ticket_action (
-    id          BIGINT AUTO_INCREMENT PRIMARY KEY,
-    ticket_id   BIGINT       NOT NULL,
-    from_status VARCHAR(32)  NOT NULL,
-    to_status   VARCHAR(32)  NOT NULL,
-    operator    VARCHAR(128),
-    comment     VARCHAR(512),
-    acted_at    TIMESTAMP    NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    id           BIGINT AUTO_INCREMENT PRIMARY KEY,
+    ticket_id    BIGINT       NOT NULL,
+    from_status  VARCHAR(32)  NOT NULL,
+    to_status    VARCHAR(32)  NOT NULL,
+    operator     VARCHAR(128),
+    comment      VARCHAR(512),
+    acted_at     TIMESTAMP    NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    external_ref VARCHAR(128),
     KEY idx_ticket (ticket_id)
 ) ENGINE = InnoDB;
+-- 已有库升级（M5）：ALTER TABLE lifecycle_ticket ADD COLUMN type VARCHAR(16) NOT NULL DEFAULT 'APPLY' AFTER id, ADD COLUMN reason VARCHAR(512) AFTER resource_id, ADD KEY idx_status (status), ADD KEY idx_resource_id (resource_id);
+-- 已有库升级（M5）：ALTER TABLE ticket_action ADD COLUMN external_ref VARCHAR(128) AFTER acted_at;
 
 -- 闲置规则与记录（M3 使用）
 CREATE TABLE IF NOT EXISTS idle_rule (
@@ -125,4 +132,7 @@ CREATE TABLE IF NOT EXISTS notify_message (
 INSERT IGNORE INTO notify_template (code, title, body) VALUES
     ('IDLE_WARNING', '疑似闲置资源预警', '资源 {resourceName}（{accountId}）连续 {days} 天 CPU/连接数低于阈值，请确认是否仍在使用。'),
     ('BUDGET_EXCEEDED', '预算超支预警', '项目 {project} 在 {month} 的费用 {actual} 已超过预算 {budget}。'),
-    ('RESOURCE_EXPIRING', '云资源即将到期', '资源 {resourceName}（{accountId}）将于 {expireDate} 到期，请及时续费或释放。');
+    ('RESOURCE_EXPIRING', '云资源即将到期', '资源 {resourceName}（{accountId}）将于 {expireDate} 到期，请及时续费或释放。'),
+    ('TICKET_APPROVED', '工单审批通过', '您提交的工单 #{ticketId}（{type}，资源 {resourceId}）已由 {operator} 审批通过。{comment}'),
+    ('TICKET_REJECTED', '工单被驳回', '您提交的工单 #{ticketId}（{type}，资源 {resourceId}）被 {operator} 驳回。原因：{comment}'),
+    ('TICKET_EXECUTED', '工单已执行', '您的工单 #{ticketId}（{type}，资源 {resourceId}）已执行完成：{result}。');

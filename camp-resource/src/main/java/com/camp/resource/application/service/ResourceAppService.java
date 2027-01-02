@@ -12,6 +12,7 @@ import com.camp.shared.model.Money;
 import com.camp.shared.model.NotFoundException;
 import com.camp.shared.port.CloudResourceSnapshot;
 import com.camp.shared.port.NotifyPort;
+import com.camp.shared.port.ResourceLifecyclePort;
 import com.camp.shared.port.ResourceStatusPort;
 import com.camp.shared.port.ResourceType;
 import org.slf4j.Logger;
@@ -25,7 +26,7 @@ import java.util.Map;
 
 /** 台账应用服务：多维筛选、CRUD、状态流转、标签、到期提醒。 */
 @Service
-public class ResourceAppService implements ExpiryReminderPort, ResourceStatusPort {
+public class ResourceAppService implements ExpiryReminderPort, ResourceStatusPort, ResourceLifecyclePort {
 
     private static final int EXPIRY_WINDOW_DAYS = 30;
     private static final Logger log = LoggerFactory.getLogger(ResourceAppService.class);
@@ -181,6 +182,84 @@ public class ResourceAppService implements ExpiryReminderPort, ResourceStatusPor
         log.info("[修改] 资源状态流转 id={} account={} providerId={} RUNNING -> SUSPECTED_IDLE",
                 resource.getId(), accountId, providerResourceId);
         return true;
+    }
+
+    /** 续费窗口：到期日距今不足一年的资源续费后从今天起算一年。 */
+    private static final int RENEW_MONTHS = 12;
+
+    /** 工单审批通过联动：资源进入待确认（已释放资源不流转）。 */
+    @Override
+    @Transactional
+    public boolean markPendingConfirm(String providerResourceId) {
+        CloudResource resource = findByProviderId(providerResourceId, "审批通过联动");
+        if (resource == null) {
+            return false;
+        }
+        if (resource.getStatus() == ResourceStatus.PENDING_CONFIRM) {
+            log.debug("[修改] 资源已处于待确认，跳过 id={} providerId={}", resource.getId(), providerResourceId);
+            return false;
+        }
+        ResourceStatus from = resource.getStatus();
+        resource.applyApprovalTransit(ResourceStatus.PENDING_CONFIRM);
+        repository.save(resource);
+        log.info("[修改] 资源状态流转（工单审批通过） id={} providerId={} {} -> PENDING_CONFIRM",
+                resource.getId(), providerResourceId, from);
+        return true;
+    }
+
+    /** 工单释放执行完成：资源置为已释放（任意非 RELEASED 状态均可释放）。 */
+    @Override
+    @Transactional
+    public boolean markReleased(String providerResourceId) {
+        CloudResource resource = findByProviderId(providerResourceId, "工单释放联动");
+        if (resource == null) {
+            return false;
+        }
+        if (resource.getStatus() == ResourceStatus.RELEASED) {
+            log.debug("[修改] 资源已释放，跳过 id={} providerId={}", resource.getId(), providerResourceId);
+            return false;
+        }
+        ResourceStatus from = resource.getStatus();
+        resource.applyApprovalTransit(ResourceStatus.RELEASED);
+        repository.save(resource);
+        log.info("[修改] 资源状态流转（工单释放） id={} providerId={} {} -> RELEASED",
+                resource.getId(), providerResourceId, from);
+        return true;
+    }
+
+    /** 工单续费执行完成：到期日顺延一年（已释放资源不续费）。 */
+    @Override
+    @Transactional
+    public boolean extendExpire(String providerResourceId) {
+        CloudResource resource = findByProviderId(providerResourceId, "工单续费联动");
+        if (resource == null || resource.getStatus() == ResourceStatus.RELEASED) {
+            return false;
+        }
+        LocalDate today = LocalDate.now();
+        LocalDate oldExpire = resource.getExpireDate();
+        LocalDate newExpire = oldExpire == null || oldExpire.isBefore(today.plusMonths(RENEW_MONTHS))
+                ? today.plusMonths(RENEW_MONTHS)
+                : oldExpire.plusMonths(RENEW_MONTHS);
+        resource.renewExpireDate(newExpire);
+        repository.save(resource);
+        log.info("[修改] 资源续费 id={} providerId={} expireDate {} -> {}",
+                resource.getId(), providerResourceId, oldExpire, newExpire);
+        return true;
+    }
+
+    private CloudResource findByProviderId(String providerResourceId, String scene) {
+        List<CloudResource> matches = repository.findAll().stream()
+                .filter(r -> r.getProviderResourceId().equals(providerResourceId))
+                .toList();
+        if (matches.isEmpty()) {
+            log.warn("[修改] {} 未命中台账 providerId={}", scene, providerResourceId);
+            return null;
+        }
+        if (matches.size() > 1) {
+            log.warn("[修改] {} 命中多条台账记录，取第一条 id={} providerId={} 共{}条",
+                    scene, matches.get(0).getId(), providerResourceId, matches.size());
+        }
+        return matches.get(0);
     }
 
     /** 全部未释放资源（供闲置判定遍历）。 */

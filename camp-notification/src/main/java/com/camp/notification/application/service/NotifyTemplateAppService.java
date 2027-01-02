@@ -22,7 +22,13 @@ public class NotifyTemplateAppService {
             new NotifyTemplate("BUDGET_EXCEEDED", "预算超支预警",
                     "项目 {project} 在 {month} 的费用 {actual} 已超过预算 {budget}。"),
             new NotifyTemplate("RESOURCE_EXPIRING", "云资源即将到期",
-                    "资源 {resourceName}（{accountId}）将于 {expireDate} 到期，请及时续费或释放。"));
+                    "资源 {resourceName}（{accountId}）将于 {expireDate} 到期，请及时续费或释放。"),
+            new NotifyTemplate("TICKET_APPROVED", "工单审批通过",
+                    "您提交的工单 #{ticketId}（{type}，资源 {resourceId}）已由 {operator} 审批通过。{comment}"),
+            new NotifyTemplate("TICKET_REJECTED", "工单被驳回",
+                    "您提交的工单 #{ticketId}（{type}，资源 {resourceId}）被 {operator} 驳回。原因：{comment}"),
+            new NotifyTemplate("TICKET_EXECUTED", "工单已执行",
+                    "您的工单 #{ticketId}（{type}，资源 {resourceId}）已执行完成：{result}。"));
 
     private final NotifyTemplateRepository repository;
 
