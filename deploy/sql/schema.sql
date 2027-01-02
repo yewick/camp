@@ -79,11 +79,15 @@ CREATE TABLE IF NOT EXISTS idle_record (
     id                   BIGINT AUTO_INCREMENT PRIMARY KEY,
     account_id           VARCHAR(64)  NOT NULL,
     provider_resource_id VARCHAR(128) NOT NULL,
+    resource_name        VARCHAR(255),
     rule_id              BIGINT,
+    rule_name            VARCHAR(128),
     metrics_json         TEXT,
     detected_on          DATE         NOT NULL,
-    KEY idx_resource (account_id, provider_resource_id)
+    KEY idx_resource (account_id, provider_resource_id),
+    KEY idx_detected_on (detected_on)
 ) ENGINE = InnoDB;
+-- 已有库升级（M3）：ALTER TABLE idle_record ADD COLUMN resource_name VARCHAR(255), ADD COLUMN rule_name VARCHAR(128), ADD KEY idx_detected_on (detected_on);
 
 -- 预算与通知（M3/M4 使用）
 CREATE TABLE IF NOT EXISTS budget (
@@ -106,6 +110,17 @@ CREATE TABLE IF NOT EXISTS notify_message (
     receiver      VARCHAR(128) NOT NULL,
     title         VARCHAR(128),
     content       TEXT,
+    channel       VARCHAR(16)  NOT NULL DEFAULT 'IN_APP',
+    ref_key       VARCHAR(255),
     sent_at       TIMESTAMP    NOT NULL DEFAULT CURRENT_TIMESTAMP,
-    KEY idx_receiver (receiver, sent_at)
+    KEY idx_receiver (receiver, sent_at),
+    KEY idx_ref (template_code, receiver, ref_key, sent_at)
 ) ENGINE = InnoDB;
+-- 已有库升级（M3）：ALTER TABLE notify_message ADD COLUMN channel VARCHAR(16) NOT NULL DEFAULT 'IN_APP' AFTER content;
+-- 已有库升级（M3 去重）：ALTER TABLE notify_message ADD COLUMN ref_key VARCHAR(255) AFTER channel, ADD KEY idx_ref (template_code, receiver, ref_key, sent_at);
+
+-- 默认消息模板种子（M3；应用启动时也会补齐缺失的编码，不覆盖已热改的模板）
+INSERT IGNORE INTO notify_template (code, title, body) VALUES
+    ('IDLE_WARNING', '疑似闲置资源预警', '资源 {resourceName}（{accountId}）连续 {days} 天 CPU/连接数低于阈值，请确认是否仍在使用。'),
+    ('BUDGET_EXCEEDED', '预算超支预警', '项目 {project} 在 {month} 的费用 {actual} 已超过预算 {budget}。'),
+    ('RESOURCE_EXPIRING', '云资源即将到期', '资源 {resourceName}（{accountId}）将于 {expireDate} 到期，请及时续费或释放。');

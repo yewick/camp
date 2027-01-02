@@ -22,6 +22,11 @@ logging:
     # 日志落盘目录（相对启动目录）；实际分卷/命名规则见 logback-spring.xml
     path: docs/logs
 
+camp:
+  notification:
+    # 闲置预警复催间隔（天）：持续闲置超过 N 天仍未处理时复催一次；<=0 表示只首次提醒、不复催
+    idle-recheck-days: 7
+
 management:
   endpoints:
     web:

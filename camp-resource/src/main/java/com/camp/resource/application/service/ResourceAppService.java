@@ -12,6 +12,7 @@ import com.camp.shared.model.Money;
 import com.camp.shared.model.NotFoundException;
 import com.camp.shared.port.CloudResourceSnapshot;
 import com.camp.shared.port.NotifyPort;
+import com.camp.shared.port.ResourceStatusPort;
 import com.camp.shared.port.ResourceType;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -24,7 +25,7 @@ import java.util.Map;
 
 /** 台账应用服务：多维筛选、CRUD、状态流转、标签、到期提醒。 */
 @Service
-public class ResourceAppService implements ExpiryReminderPort {
+public class ResourceAppService implements ExpiryReminderPort, ResourceStatusPort {
 
     private static final int EXPIRY_WINDOW_DAYS = 30;
     private static final Logger log = LoggerFactory.getLogger(ResourceAppService.class);
@@ -160,6 +161,39 @@ public class ResourceAppService implements ExpiryReminderPort {
         repository.save(resource);
         log.info("[修改] 资源状态流转 id={} {} -> {}", id, from, resource.getStatus());
         return resource;
+    }
+
+    /** 闲置识别回写：运行中 → 疑似闲置；已疑似闲置/已释放/不存在时返回 false（幂等）。 */
+    @Override
+    @Transactional
+    public boolean markSuspectedIdle(String accountId, String providerResourceId) {
+        CloudResource resource = repository.findByAccountAndProviderId(accountId, providerResourceId).orElse(null);
+        if (resource == null) {
+            log.warn("[修改] 标记疑似闲置失败，资源不存在 account={} providerId={}", accountId, providerResourceId);
+            return false;
+        }
+        if (resource.getStatus() != ResourceStatus.RUNNING) {
+            log.debug("[修改] 资源非运行中，跳过标记疑似闲置 id={} status={}", resource.getId(), resource.getStatus());
+            return false;
+        }
+        resource.transitTo(ResourceStatus.SUSPECTED_IDLE);
+        repository.save(resource);
+        log.info("[修改] 资源状态流转 id={} account={} providerId={} RUNNING -> SUSPECTED_IDLE",
+                resource.getId(), accountId, providerResourceId);
+        return true;
+    }
+
+    /** 全部未释放资源（供闲置判定遍历）。 */
+    @Override
+    @Transactional(readOnly = true)
+    public List<ResourceBrief> listActiveResources() {
+        List<ResourceBrief> active = repository.findAll().stream()
+                .filter(r -> r.getStatus() != ResourceStatus.RELEASED)
+                .map(r -> new ResourceBrief(r.getAccountId(), r.getProviderResourceId(), r.getName(),
+                        ResourceType.valueOf(r.getResourceType()), r.getOwner()))
+                .toList();
+        log.debug("[查询] 活跃资源（非已释放） count={}", active.size());
+        return active;
     }
 
     @Transactional

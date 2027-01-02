@@ -1,0 +1,26 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.camp.notification.infrastructure.persistence.NotifyMessageMapper">
+
+    <insert id="insert" parameterType="map" useGeneratedKeys="true" keyProperty="id" keyColumn="id">
+        INSERT INTO notify_message (template_code, receiver, title, content, channel, ref_key, sent_at)
+        VALUES (#{templateCode}, #{receiver}, #{title}, #{content}, #{channel}, #{refKey}, #{sentAt})
+    </insert>
+
+    <select id="selectByReceiver" parameterType="map" resultType="map">
+        SELECT id, template_code, receiver, title, content, channel, ref_key, sent_at
+        FROM notify_message
+        <where>
+            <if test="receiver != null and receiver != ''">AND receiver = #{receiver}</if>
+        </where>
+        ORDER BY id DESC
+    </select>
+
+    <select id="selectLatestSentAt" parameterType="map" resultType="map">
+        SELECT MAX(sent_at) AS latest_sent_at
+        FROM notify_message
+        WHERE template_code = #{templateCode}
+          AND receiver = #{receiver}
+          AND ref_key = #{refKey}
+    </select>
+</mapper>
