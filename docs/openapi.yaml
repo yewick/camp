@@ -1,0 +1,1301 @@
+openapi: 3.0.3
+info:
+  title: CAMP — 云资产管理平台 API
+  version: 0.1.0
+  description: |
+    云资源台账与成本治理系统（M1–M5）：云资源台账、闲置识别与通知、成本归集与看板、生命周期工单。
+
+    - 服务器：本机 `http://localhost:8080`（`mvn -pl camp-bootstrap -am spring-boot:run`）。
+    - 金额（`Money`）统一为两位小数的 JSON 数字（CNY），如 `680.00`；账期/月份为 `yyyy-MM` 字符串；日期为 `yyyy-MM-dd`；时间为 UTC ISO-8601（如 `2027-01-02T09:12:42Z`）。
+    - 错误响应为 RFC 7807 `ProblemDetail`（见 `ProblemDetail`）：资源/工单不存在 → 404；状态机冲突、参数非法、请求体格式错误 → 400；未预期异常 → 500。
+    - 写操作（新增/修改/删除/审批/执行/导入/判定/同步/提醒）幂等性与副作用见各接口说明。
+  license:
+    name: MIT
+servers:
+  - url: http://localhost:8080
+    description: 本机开发环境
+tags:
+  - name: 资源台账
+    description: 云资源登记、多维筛选、标签、状态流转、同步与到期提醒（camp-resource）
+  - name: 闲置识别
+    description: 闲置规则管理、闲置记录查询、手动触发判定（camp-idle）
+  - name: 成本与看板
+    description: 月度账单导入、预算 CRUD 与超支复核、成本看板/趋势/预算达成率（camp-cost）
+  - name: 生命周期工单
+    description: 工单申请、编辑、删除、时间线详情、审批通过/驳回、执行开通/续费/释放（camp-ticket）
+  - name: 通知
+    description: 站内信/邮件消息查询与消息模板管理（camp-notification）
+  - name: 系统
+    description: 健康检查
+
+paths:
+  # ------------------------------------------------------------------ 资源台账
+  /api/resources:
+    get:
+      tags: [资源台账]
+      summary: 资源台账多维筛选 + 分页
+      operationId: listResources
+      parameters:
+        - { $ref: '#/components/parameters/accountId' }
+        - { $ref: '#/components/parameters/project' }
+        - { $ref: '#/components/parameters/environment' }
+        - { $ref: '#/components/parameters/resourceType' }
+        - { name: status, in: query, required: false, schema: { $ref: '#/components/schemas/ResourceStatus' }, description: 资源状态 }
+        - { name: tagKey, in: query, required: false, schema: { type: string }, description: 标签 key（只传 tagKey 时按 key 存在精确匹配，配合 tagValue 按 key=value 匹配） }
+        - { name: tagValue, in: query, required: false, schema: { type: string }, description: 标签 value（需与 tagKey 同时传） }
+        - { name: keyword, in: query, required: false, schema: { type: string }, description: 关键字，模糊匹配 name / providerResourceId }
+        - { $ref: '#/components/parameters/page' }
+        - { $ref: '#/components/parameters/size' }
+      responses:
+        '200':
+          description: 分页结果（items 按 id 升序）
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items, total, page, size]
+                properties:
+                  items:
+                    type: array
+                    items: { $ref: '#/components/schemas/CloudResource' }
+                  total: { type: integer, format: int64, example: 28 }
+                  page: { type: integer, example: 1 }
+                  size: { type: integer, example: 20 }
+    post:
+      tags: [资源台账]
+      summary: 手工登记资源（唯一键 accountId + providerResourceId 幂等：已存在则刷新并覆盖归属字段）
+      operationId: registerResource
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/ResourceRegisterRequest' }
+            example:
+              accountId: acc-prod-01
+              providerResourceId: i-order-api-01
+              name: order-api-ecs-01
+              resourceType: ECS
+              region: cn-hangzhou
+              spec: ecs.g6.large
+              monthlyCost: '680.00'
+              expireDate: '2027-01-14'
+              project: order-platform
+              environment: prod
+              owner: zhangwei
+              tags: { env: prod, team: order }
+      responses:
+        '200':
+          description: 登记/刷新后的资源；标签同步写入独立标签表
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/CloudResource' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+
+  /api/resources/{id}:
+    parameters:
+      - { $ref: '#/components/parameters/resourceId' }
+    get:
+      tags: [资源台账]
+      summary: 资源详情
+      operationId: getResource
+      responses:
+        '200':
+          description: 资源
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/CloudResource' }
+        '404': { $ref: '#/components/responses/NotFound' }
+    put:
+      tags: [资源台账]
+      summary: 编辑资源（负责人 / 项目 / 环境 / 标签 / 规格 / 月费 / 到期日；字段缺省保持不变）
+      operationId: editResource
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/ResourceEditRequest' }
+            example:
+              project: order-platform
+              environment: prod
+              owner: zhangwei
+              tags: { env: prod, team: order, critical: 'true' }
+      responses:
+        '200':
+          description: 编辑后的资源；tags 非空时覆盖独立标签表
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/CloudResource' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '404': { $ref: '#/components/responses/NotFound' }
+    delete:
+      tags: [资源台账]
+      summary: 删除资源（连带清空资源标签）
+      operationId: deleteResource
+      responses:
+        '200':
+          description: 删除结果
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/DeletedResultInt' }
+              example: { deleted: 1 }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  /api/resources/sync/{accountId}:
+    parameters:
+      - name: accountId
+        in: path
+        required: true
+        schema: { type: string }
+        example: acc-prod-01
+    post:
+      tags: [资源台账]
+      summary: 手动触发单账号资源同步（Redis 幂等锁 camp:sync:{accountId}，同账号并发跳过）
+      operationId: syncAccount
+      responses:
+        '200':
+          description: 同步结果；skipped=true 表示同账号已有同步在执行（synced=-1）
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [accountId, synced, skipped]
+                properties:
+                  accountId: { type: string, example: acc-prod-01 }
+                  synced: { type: integer, example: 2, description: 本次实际入库/刷新条数；-1 表示跳过 }
+                  skipped: { type: boolean, example: false }
+
+  /api/resources/remind-expiring:
+    post:
+      tags: [资源台账]
+      summary: 触发临期（30 天内）到期提醒（通知模板 RESOURCE_EXPIRING，发给资源负责人）
+      operationId: remindExpiring
+      responses:
+        '200':
+          description: 提醒数量
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [reminded]
+                properties:
+                  reminded: { type: integer, example: 6 }
+
+  /api/resources/{id}/status:
+    parameters:
+      - { $ref: '#/components/parameters/resourceId' }
+    post:
+      tags: [资源台账]
+      summary: 资源状态流转（状态机校验，非法转移返回 400）
+      operationId: transitResourceStatus
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [target]
+              properties:
+                target: { $ref: '#/components/schemas/ResourceStatus' }
+            example: { target: SUSPECTED_IDLE }
+      responses:
+        '200':
+          description: 流转后的资源
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/CloudResource' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  /api/resources/{id}/tags:
+    parameters:
+      - { $ref: '#/components/parameters/resourceId' }
+    post:
+      tags: [资源台账]
+      summary: 给资源打标签（同 key 覆盖）
+      operationId: putResourceTag
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/TagRequest' }
+            example: { key: env, value: prod }
+      responses:
+        '200':
+          description: 更新后的资源
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/CloudResource' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  /api/resources/{id}/tags/{key}:
+    parameters:
+      - { $ref: '#/components/parameters/resourceId' }
+      - name: key
+        in: path
+        required: true
+        schema: { type: string }
+    delete:
+      tags: [资源台账]
+      summary: 移除资源标签（幂等：key 不存在也不报错）
+      operationId: removeResourceTag
+      responses:
+        '200':
+          description: 更新后的资源
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/CloudResource' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  /api/resources/tags/stats:
+    get:
+      tags: [资源台账]
+      summary: 标签统计：key → 出现次数
+      operationId: tagKeyStats
+      responses:
+        '200':
+          description: 统计结果
+          content:
+            application/json:
+              schema: { type: object, additionalProperties: { type: integer, format: int64 } }
+              example: { env: 28, team: 28, critical: 7, tier: 1 }
+
+  /api/resources/tags/stats-by-value:
+    get:
+      tags: [资源台账]
+      summary: 标签统计：key → value → 出现次数
+      operationId: tagKeyValueStats
+      responses:
+        '200':
+          description: 统计结果
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties:
+                  type: object
+                  additionalProperties: { type: integer, format: int64 }
+              example:
+                env: { prod: 23, staging: 5 }
+                team: { finance: 9, order: 6, payment: 4 }
+
+  # ------------------------------------------------------------------ 闲置识别
+  /api/idle/rules:
+    get:
+      tags: [闲置识别]
+      summary: 闲置规则列表
+      operationId: listIdleRules
+      responses:
+        '200':
+          description: 规则列表
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: '#/components/schemas/IdleRule' }
+    post:
+      tags: [闲置识别]
+      summary: 新建闲置规则（阈值热改：下一次判定即生效）
+      operationId: createIdleRule
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/IdleRuleRequest' }
+      responses:
+        '200':
+          description: 新建的规则
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/IdleRule' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+
+  /api/idle/rules/{id}:
+    parameters:
+      - { $ref: '#/components/parameters/ruleId' }
+    get:
+      tags: [闲置识别]
+      summary: 闲置规则详情
+      operationId: getIdleRule
+      responses:
+        '200':
+          description: 规则
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/IdleRule' }
+        '404': { $ref: '#/components/responses/NotFound' }
+    put:
+      tags: [闲置识别]
+      summary: 修改闲置规则（全量字段）
+      operationId: updateIdleRule
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/IdleRuleRequest' }
+      responses:
+        '200':
+          description: 修改后的规则
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/IdleRule' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '404': { $ref: '#/components/responses/NotFound' }
+    delete:
+      tags: [闲置识别]
+      summary: 删除闲置规则
+      operationId: deleteIdleRule
+      responses:
+        '200':
+          description: 删除结果
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/DeletedResultInt' }
+              example: { deleted: 1 }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  /api/idle/rules/{id}/enable:
+    parameters:
+      - { $ref: '#/components/parameters/ruleId' }
+    post:
+      tags: [闲置识别]
+      summary: 启用规则
+      operationId: enableIdleRule
+      responses:
+        '200':
+          description: 启用后的规则
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/IdleRule' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  /api/idle/rules/{id}/disable:
+    parameters:
+      - { $ref: '#/components/parameters/ruleId' }
+    post:
+      tags: [闲置识别]
+      summary: 停用规则
+      operationId: disableIdleRule
+      responses:
+        '200':
+          description: 停用后的规则
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/IdleRule' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  /api/idle/records:
+    get:
+      tags: [闲置识别]
+      summary: 闲置记录查询（筛选条件均可选，按 id 倒序）
+      operationId: listIdleRecords
+      parameters:
+        - { $ref: '#/components/parameters/accountId' }
+        - { $ref: '#/components/parameters/providerResourceId' }
+        - name: detectedOn
+          in: query
+          required: false
+          schema: { type: string, format: date }
+          example: '2027-01-02'
+          description: 判定日期 yyyy-MM-dd
+      responses:
+        '200':
+          description: 闲置记录列表（含命中规则与指标快照）
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: '#/components/schemas/IdleRecord' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+
+  /api/idle/records/{id}:
+    parameters:
+      - { $ref: '#/components/parameters/id' }
+    get:
+      tags: [闲置识别]
+      summary: 闲置记录详情
+      operationId: getIdleRecord
+      responses:
+        '200':
+          description: 闲置记录
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/IdleRecord' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  /api/idle/run:
+    post:
+      tags: [闲置识别]
+      summary: 手动触发一轮闲置判定（定时任务同入口；Redis 锁 camp:idle:detect，锁占用时 skipped=true）
+      operationId: runIdleDetection
+      responses:
+        '200':
+          description: 判定摘要
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [scanned, idle, skipped]
+                properties:
+                  scanned: { type: integer, example: 28, description: 扫描的活跃资源数 }
+                  idle: { type: integer, example: 2, description: 命中嫌疑闲置的资源数 }
+                  skipped: { type: boolean, example: false, description: 锁占用时跳过 }
+
+  # ------------------------------------------------------------------ 成本与看板
+  /api/cost/import:
+    post:
+      tags: [成本与看板]
+      summary: 手动触发月度账单导入（Mock 账单；同月覆盖写；导入后立即超支判定；Redis 锁 camp:cost:import:{month}）
+      operationId: importMonthlyCost
+      parameters:
+        - name: month
+          in: query
+          required: false
+          schema: { type: string, pattern: '^\d{4}-\d{2}$' }
+          example: '2026-12'
+          description: 账期 yyyy-MM，缺省为上个月
+      responses:
+        '200':
+          description: 导入摘要
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [month, records, skipped]
+                properties:
+                  month: { type: string, example: '2026-12' }
+                  records: { type: integer, example: 20, description: 写入行数 }
+                  skipped: { type: boolean, example: false, description: 锁占用时跳过 }
+        '400': { $ref: '#/components/responses/BadRequest' }
+
+  /api/cost/board:
+    get:
+      tags: [成本与看板]
+      summary: 成本看板（项目 × 资源类型 聚合，含 ROLLUP 小计/总计行）
+      operationId: getCostBoard
+      parameters:
+        - { $ref: '#/components/parameters/month' }
+        - { $ref: '#/components/parameters/project' }
+        - { name: resourceType, in: query, required: false, schema: { $ref: '#/components/schemas/ResourceType' }, description: 资源类型（大小写不敏感） }
+        - name: includeRollup
+          in: query
+          required: false
+          schema: { type: boolean, default: true }
+          description: 是否包含 ROLLUP 小计/总计行（project=null 或 resourceType=null 的行）
+      responses:
+        '200':
+          description: 看板单元列表；project=null 为类型小计/总计行，resourceType=null 为项目小计/总计行
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: '#/components/schemas/CostBoardCell' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+
+  /api/cost/trend:
+    get:
+      tags: [成本与看板]
+      summary: 成本按月趋势（缺省近 6 个月，截止当月）
+      operationId: getCostTrend
+      parameters:
+        - name: from
+          in: query
+          required: false
+          schema: { type: string, pattern: '^\d{4}-\d{2}$' }
+          example: '2026-07'
+        - name: to
+          in: query
+          required: false
+          schema: { type: string, pattern: '^\d{4}-\d{2}$' }
+          example: '2026-12'
+        - { $ref: '#/components/parameters/project' }
+        - { name: resourceType, in: query, required: false, schema: { $ref: '#/components/schemas/ResourceType' } }
+      responses:
+        '200':
+          description: 趋势点列表（按月升序）
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: '#/components/schemas/CostTrendPoint' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+
+  /api/cost/budget-usage:
+    get:
+      tags: [成本与看板]
+      summary: 预算达成率（某月各项目 预算 / 实际 / 达成率）
+      operationId: getBudgetUsage
+      parameters:
+        - { $ref: '#/components/parameters/month' }
+        - { $ref: '#/components/parameters/project' }
+      responses:
+        '200':
+          description: 预算达成率行
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: '#/components/schemas/BudgetUsage' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+
+  /api/cost/budgets:
+    get:
+      tags: [成本与看板]
+      summary: 预算列表（可按月份筛选）
+      operationId: listBudgets
+      parameters:
+        - { $ref: '#/components/parameters/month' }
+      responses:
+        '200':
+          description: 预算列表
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: '#/components/schemas/Budget' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+    post:
+      tags: [成本与看板]
+      summary: 新建预算（同一项目同一月份唯一）
+      operationId: createBudget
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/BudgetCreateRequest' }
+      responses:
+        '200':
+          description: 新建的预算
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Budget' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+
+  /api/cost/budgets/{id}:
+    parameters:
+      - { $ref: '#/components/parameters/id' }
+    get:
+      tags: [成本与看板]
+      summary: 预算详情
+      operationId: getBudget
+      responses:
+        '200':
+          description: 预算
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Budget' }
+        '404': { $ref: '#/components/responses/NotFound' }
+    put:
+      tags: [成本与看板]
+      summary: 修改预算（项目不可变，可改月份与金额；字段缺省保持不变）
+      operationId: updateBudget
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/BudgetUpdateRequest' }
+      responses:
+        '200':
+          description: 修改后的预算
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Budget' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '404': { $ref: '#/components/responses/NotFound' }
+    delete:
+      tags: [成本与看板]
+      summary: 删除预算
+      operationId: deleteBudget
+      responses:
+        '200':
+          description: 删除结果
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/DeletedResultInt' }
+              example: { deleted: 2 }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  /api/cost/budgets/check:
+    post:
+      tags: [成本与看板]
+      summary: 手动复核某月超支（缺省当月；超支发布 BudgetExceededEvent，通知侧按 project:month 去重）
+      operationId: checkBudgets
+      parameters:
+        - { $ref: '#/components/parameters/month' }
+      responses:
+        '200':
+          description: 各预算的超支判定结果
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: '#/components/schemas/BudgetCheckResult' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+
+  # ------------------------------------------------------------------ 生命周期工单
+  /api/tickets:
+    get:
+      tags: [生命周期工单]
+      summary: 工单列表（按状态/类型/申请人/资源筛选，id 倒序）
+      operationId: listTickets
+      parameters:
+        - name: status
+          in: query
+          required: false
+          schema: { $ref: '#/components/schemas/TicketStatus' }
+        - name: type
+          in: query
+          required: false
+          schema: { $ref: '#/components/schemas/TicketType' }
+        - { name: applicant, in: query, required: false, schema: { type: string }, description: 申请人（精确匹配） }
+        - { name: resourceId, in: query, required: false, schema: { type: string }, description: 资源标识（云侧 providerResourceId） }
+      responses:
+        '200':
+          description: 工单列表（含流程流水 actions）
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: '#/components/schemas/LifecycleTicket' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+    post:
+      tags: [生命周期工单]
+      summary: 申请工单（type 缺省为 APPLY）
+      operationId: applyTicket
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/TicketApplyRequest' }
+            example:
+              type: RELEASE
+              applicant: zhangwei
+              resourceId: i-0a1b2c3d
+              reason: 业务下线释放
+      responses:
+        '200':
+          description: 新建的工单（状态 APPLYING）
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/LifecycleTicket' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+
+  /api/tickets/{id}:
+    parameters:
+      - { $ref: '#/components/parameters/id' }
+    get:
+      tags: [生命周期工单]
+      summary: 工单详情（含 申请→审批→开通→续费/释放 全流程时间线）
+      operationId: getTicketDetail
+      responses:
+        '200':
+          description: 工单详情
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/TicketDetail' }
+        '404': { $ref: '#/components/responses/NotFound' }
+    put:
+      tags: [生命周期工单]
+      summary: 编辑工单原因（仅 APPLYING 状态可改；工单类型不可修改）
+      operationId: updateTicket
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/TicketUpdateRequest' }
+            example: { reason: 新购 ECS（改为 2 台） }
+      responses:
+        '200':
+          description: 修改后的工单
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/LifecycleTicket' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '404': { $ref: '#/components/responses/NotFound' }
+    delete:
+      tags: [生命周期工单]
+      summary: 删除工单（仅 REJECTED 状态的工单可删除）
+      operationId: deleteTicket
+      responses:
+        '200':
+          description: 删除结果
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/DeletedResultInt' }
+              example: { deleted: 10 }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  /api/tickets/{id}/approve:
+    parameters:
+      - { $ref: '#/components/parameters/id' }
+    post:
+      tags: [生命周期工单]
+      summary: 审批通过（幂等：camp:ticket:{id}:approve，重复提交返回首次结果不重复写流水/发事件）
+      description: |
+        APPLYING → APPROVED，发布 `TicketApprovedEvent`：RENEW/RELEASE 类工单的资源流转为 `PENDING_CONFIRM`，并通知申请人。
+      operationId: approveTicket
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/TicketOperatorRequest' }
+            example: { operator: bob, comment: 同意释放 }
+      responses:
+        '200':
+          description: 审批后的工单
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/LifecycleTicket' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  /api/tickets/{id}/reject:
+    parameters:
+      - { $ref: '#/components/parameters/id' }
+    post:
+      tags: [生命周期工单]
+      summary: 审批驳回（幂等：camp:ticket:{id}:reject）
+      description: APPLYING → REJECTED，发布 `TicketStatusChangedEvent` 并通知申请人；驳回后工单可删除。
+      operationId: rejectTicket
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/TicketOperatorRequest' }
+            example: { operator: admin, comment: 预算不足 }
+      responses:
+        '200':
+          description: 驳回后的工单
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/LifecycleTicket' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  /api/tickets/{id}/execute:
+    parameters:
+      - { $ref: '#/components/parameters/id' }
+    post:
+      tags: [生命周期工单]
+      summary: 执行工单（幂等：camp:ticket:{id}:execute；仅 APPROVED 状态可执行）
+      description: |
+        按工单类型调用云侧 Mock 动作（`CloudProviderPort.executeResourceLifecycle`），回执单号写入流水 `externalRef`，并联动资源：
+        - APPLY/PROVISION → PROVISIONED（资源不存在时为 no-op）
+        - RENEW → RENEWED（资源到期日顺延 12 个月）
+        - RELEASE → RELEASED（资源置为 RELEASED）
+
+        重复提交返回首次结果，不重复调用云 API、不重复写流水。
+      operationId: executeTicket
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/TicketExecuteRequest' }
+            example: { operator: ops }
+      responses:
+        '200':
+          description: 执行后的工单
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/LifecycleTicket' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  # ------------------------------------------------------------------ 通知
+  /api/notifications:
+    get:
+      tags: [通知]
+      summary: 通知消息列表（可按接收人筛选）
+      operationId: listNotifications
+      parameters:
+        - name: receiver
+          in: query
+          required: false
+          schema: { type: string }
+          example: chenyu
+      responses:
+        '200':
+          description: 通知消息列表
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: '#/components/schemas/NotifyMessage' }
+
+  /api/notifications/templates:
+    get:
+      tags: [通知]
+      summary: 消息模板列表（启动时补齐缺失的默认模板，不覆盖已热改的模板）
+      operationId: listNotifyTemplates
+      responses:
+        '200':
+          description: 模板列表
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: '#/components/schemas/NotifyTemplate' }
+
+  /api/notifications/templates/{code}:
+    parameters:
+      - name: code
+        in: path
+        required: true
+        schema: { type: string }
+        example: IDLE_WARNING
+        description: 模板编码（内置：IDLE_WARNING / BUDGET_EXCEEDED / RESOURCE_EXPIRING / TICKET_APPROVED / TICKET_REJECTED / TICKET_EXECUTED）
+    put:
+      tags: [通知]
+      summary: 保存/热改消息模板（body 中 {name} 为占位符）
+      operationId: saveNotifyTemplate
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/NotifyTemplateRequest' }
+            example:
+              title: 疑似闲置资源预警
+              body: 资源 {resourceName}（{accountId}）连续 {days} 天 CPU/连接数低于阈值，请确认是否仍在使用。
+      responses:
+        '200':
+          description: 保存后的模板
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/NotifyTemplate' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+    delete:
+      tags: [通知]
+      summary: 删除消息模板
+      operationId: deleteNotifyTemplate
+      responses:
+        '200':
+          description: 删除结果
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/DeletedResultString' }
+              examples:
+                ok:
+                  value: { deleted: IDLE_WARNING }
+
+  # ------------------------------------------------------------------ 系统
+  /actuator/health:
+    get:
+      tags: [系统]
+      summary: 健康检查
+      operationId: health
+      responses:
+        '200':
+          description: 服务状态
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  status: { type: string, example: UP }
+
+components:
+  parameters:
+    id:
+      name: id
+      in: path
+      required: true
+      schema: { type: integer, format: int64 }
+      example: 1
+    resourceId:
+      name: id
+      in: path
+      required: true
+      schema: { type: integer, format: int64 }
+      example: 1
+      description: 资源主键 id（cloud_resource.id）
+    ruleId:
+      name: id
+      in: path
+      required: true
+      schema: { type: integer, format: int64 }
+      example: 1
+      description: 闲置规则 id
+    accountId:
+      name: accountId
+      in: query
+      required: false
+      schema: { type: string }
+      example: acc-prod-01
+    project:
+      name: project
+      in: query
+      required: false
+      schema: { type: string }
+      example: order-platform
+    environment:
+      name: environment
+      in: query
+      required: false
+      schema: { type: string }
+      example: prod
+    providerResourceId:
+      name: providerResourceId
+      in: query
+      required: false
+      schema: { type: string }
+      example: i-0a1b2c3d
+    resourceType:
+      name: type
+      in: query
+      required: false
+      schema: { $ref: '#/components/schemas/ResourceType' }
+    month:
+      name: month
+      in: query
+      required: false
+      schema: { type: string, pattern: '^\d{4}-\d{2}$' }
+      example: '2027-01'
+      description: 账期 yyyy-MM
+    page:
+      name: page
+      in: query
+      required: false
+      schema: { type: integer, default: 1, minimum: 1 }
+    size:
+      name: size
+      in: query
+      required: false
+      schema: { type: integer, default: 20, minimum: 1 }
+
+  responses:
+    NotFound:
+      description: 资源/工单/规则等不存在（RFC 7807）
+      content:
+        application/problem+json:
+          schema: { $ref: '#/components/schemas/ProblemDetail' }
+          example:
+            type: about:blank
+            title: Not Found
+            status: 404
+            detail: '工单不存在: 999'
+            instance: /api/tickets/999
+    BadRequest:
+      description: 参数非法或状态机冲突（RFC 7807）
+      content:
+        application/problem+json:
+          schema: { $ref: '#/components/schemas/ProblemDetail' }
+          example:
+            type: about:blank
+            title: Bad Request
+            status: 400
+            detail: '工单 1 不允许从 APPROVED 转移到 APPROVED'
+            instance: /api/tickets/1/approve
+
+  schemas:
+    ProblemDetail:
+      type: object
+      description: Spring `ProblemDetail`（RFC 7807）
+      properties:
+        type: { type: string, example: about:blank }
+        title: { type: string, example: Bad Request }
+        status: { type: integer, example: 400 }
+        detail: { type: string, example: '工单不存在: 999' }
+        instance: { type: string, example: /api/tickets/999 }
+
+    ResourceType:
+      type: string
+      enum: [ECS, RDS, OSS, SLB]
+
+    ResourceStatus:
+      type: string
+      description: |
+        资源状态机：RUNNING → SUSPECTED_IDLE → PENDING_CONFIRM → RELEASED；
+        允许 SUSPECTED_IDLE → RUNNING（确认仍在使用）、PENDING_CONFIRM → RUNNING；SUSPECTED_IDLE 可自循环（幂等）。
+      enum: [RUNNING, SUSPECTED_IDLE, PENDING_CONFIRM, RELEASED]
+
+    CloudResource:
+      type: object
+      properties:
+        id: { type: integer, format: int64, example: 1 }
+        accountId: { type: string, example: acc-prod-01 }
+        providerResourceId: { type: string, example: i-order-api-01 }
+        name: { type: string, example: order-api-ecs-01 }
+        resourceType: { $ref: '#/components/schemas/ResourceType' }
+        region: { type: string, example: cn-hangzhou }
+        spec: { type: string, example: ecs.g6.large }
+        project: { type: string, example: order-platform }
+        environment: { type: string, example: prod }
+        owner: { type: string, example: zhangwei }
+        monthlyCost: { type: number, example: 680.00, description: 月费（元，两位小数） }
+        expireDate: { type: string, format: date, nullable: true, example: '2027-01-14' }
+        tags:
+          type: object
+          additionalProperties: { type: string }
+          example: { env: prod, team: order }
+        status: { $ref: '#/components/schemas/ResourceStatus' }
+
+    ResourceRegisterRequest:
+      type: object
+      required: [accountId, providerResourceId, name, resourceType]
+      properties:
+        accountId: { type: string, example: acc-prod-01 }
+        providerResourceId: { type: string, example: i-order-api-01 }
+        name: { type: string, example: order-api-ecs-01 }
+        resourceType: { $ref: '#/components/schemas/ResourceType' }
+        region: { type: string, example: cn-hangzhou }
+        spec: { type: string, example: ecs.g6.large }
+        monthlyCost: { oneOf: [{ type: string }, { type: number }], example: '680.00', description: 缺省 0 }
+        expireDate: { type: string, format: date, example: '2027-01-14', description: 可空 }
+        project: { type: string }
+        environment: { type: string }
+        owner: { type: string }
+        tags:
+          type: object
+          additionalProperties: { type: string }
+
+    ResourceEditRequest:
+      type: object
+      description: 字段均为可选，缺省保持不变
+      properties:
+        project: { type: string }
+        environment: { type: string }
+        owner: { type: string }
+        name: { type: string }
+        region: { type: string }
+        spec: { type: string }
+        monthlyCost: { oneOf: [{ type: string }, { type: number }] }
+        expireDate: { type: string, format: date }
+        tags:
+          type: object
+          additionalProperties: { type: string }
+
+    TagRequest:
+      type: object
+      required: [key, value]
+      properties:
+        key: { type: string, example: env }
+        value: { type: string, example: prod }
+
+    DeletedResultInt:
+      type: object
+      required: [deleted]
+      properties:
+        deleted: { type: integer, format: int64, example: 1 }
+
+    DeletedResultString:
+      type: object
+      required: [deleted]
+      properties:
+        deleted: { type: string, example: IDLE_WARNING }
+
+    IdleRuleRequest:
+      type: object
+      required: [name, consecutiveDays, cpuThresholdPercent, connectionThreshold]
+      properties:
+        name: { type: string, example: ECS 低负载 }
+        resourceType: { type: string, example: ECS, description: 适用资源类型；缺省或 "ALL" 表示全部类型 }
+        consecutiveDays: { type: integer, minimum: 1, example: 3 }
+        cpuThresholdPercent: { type: number, minimum: 0, maximum: 100, example: 5 }
+        connectionThreshold: { type: integer, minimum: 0, example: 10 }
+
+    IdleRule:
+      type: object
+      properties:
+        id: { type: integer, format: int64, example: 1 }
+        name: { type: string, example: 默认低负载规则 }
+        resourceType: { allOf: [{ $ref: '#/components/schemas/ResourceType' }], nullable: true, description: null 表示适用全部类型 }
+        consecutiveDays: { type: integer, example: 3 }
+        cpuThresholdPercent: { type: number, example: 5.0 }
+        connectionThreshold: { type: integer, example: 10 }
+        enabled: { type: boolean, example: true }
+
+    IdleRecord:
+      type: object
+      properties:
+        id: { type: integer, format: int64, example: 44 }
+        ruleId: { type: integer, format: int64, example: 1 }
+        ruleName: { type: string, example: 默认低负载规则 }
+        accountId: { type: string, example: acc-finance-02 }
+        providerResourceId: { type: string, example: lb-0k2j1h }
+        resourceName: { type: string, example: finance-slb }
+        matchedRule: { $ref: '#/components/schemas/IdleRule' }
+        metricsSnapshot:
+          type: array
+          items: { $ref: '#/components/schemas/DailyMetric' }
+        detectedOn: { type: string, format: date, example: '2027-01-02' }
+
+    DailyMetric:
+      type: object
+      properties:
+        date: { type: string, format: date, example: '2026-12-30' }
+        avgCpuPercent: { type: number, example: 1.1232 }
+        avgConnections: { type: integer, example: 3 }
+
+    Budget:
+      type: object
+      properties:
+        id: { type: integer, format: int64, example: 2 }
+        project: { type: string, example: audit }
+        month: { type: string, pattern: '^\d{4}-\d{2}$', example: '2026-12' }
+        limit: { type: number, example: 300.00, description: 预算上限（元，两位小数） }
+
+    BudgetCreateRequest:
+      type: object
+      required: [project, month, amount]
+      properties:
+        project: { type: string, example: order-platform }
+        month: { type: string, pattern: '^\d{4}-\d{2}$', example: '2026-12' }
+        amount: { oneOf: [{ type: string }, { type: number }], example: '3000.00', description: 预算金额，必须 > 0 }
+
+    BudgetUpdateRequest:
+      type: object
+      properties:
+        month: { type: string, pattern: '^\d{4}-\d{2}$', example: '2026-12', description: 缺省不变 }
+        amount: { oneOf: [{ type: string }, { type: number }], example: '3500.00', description: 缺省不变 }
+
+    BudgetCheckResult:
+      type: object
+      properties:
+        budgetId: { type: integer, format: int64, example: 2 }
+        project: { type: string, example: audit }
+        month: { type: string, example: '2026-12' }
+        budget: { type: number, example: 300.00 }
+        actual: { type: number, example: 260.00 }
+        exceeded: { type: boolean, example: false, description: 实际 > 预算 才算超支 }
+        usageRate: { type: number, example: 0.8667, description: 实际/预算，4 位小数 }
+
+    BudgetUsage:
+      type: object
+      properties:
+        project: { type: string, example: audit }
+        month: { type: string, example: '2026-12' }
+        budget: { type: number, example: 300.00 }
+        actual: { type: number, example: 260.00 }
+        usageRate: { type: number, example: 0.8667, description: 实际/预算，4 位小数（1.25 = 125%） }
+        exceeded: { type: boolean, example: false }
+
+    CostBoardCell:
+      type: object
+      description: project=null 表示全部项目（类型小计/总计行）；resourceType=null 表示全部类型（项目小计/总计行）
+      properties:
+        project: { type: string, nullable: true, example: audit }
+        resourceType: { type: string, nullable: true, example: ECS }
+        billingMonth: { type: string, example: '2026-12' }
+        total: { type: number, example: 260.00 }
+
+    CostTrendPoint:
+      type: object
+      properties:
+        month: { type: string, example: '2026-12' }
+        total: { type: number, example: 22230.00 }
+
+    TicketType:
+      type: string
+      enum: [APPLY, PROVISION, RENEW, RELEASE]
+
+    TicketStatus:
+      type: string
+      description: |
+        工单状态机：APPLYING → APPROVED / REJECTED；APPROVED → 按类型执行：APPLY/PROVISION → PROVISIONED，RENEW → RENEWED，RELEASE → RELEASED；
+        PROVISIONED → RENEWED / RELEASED；RENEWED → RELEASED。REJECTED / RELEASED 为终态。
+      enum: [APPLYING, APPROVED, REJECTED, PROVISIONED, RENEWED, RELEASED]
+
+    TicketApplyRequest:
+      type: object
+      required: [applicant, resourceId]
+      properties:
+        type: { allOf: [{ $ref: '#/components/schemas/TicketType' }], description: 缺省 APPLY }
+        applicant: { type: string, example: zhangwei }
+        resourceId: { type: string, example: i-0a1b2c3d, description: 云侧资源标识（providerResourceId） }
+        reason: { type: string, example: 业务下线释放 }
+
+    TicketUpdateRequest:
+      type: object
+      properties:
+        reason: { type: string, example: 新购 ECS（改为 2 台） }
+        type: { type: string, description: 仅用于校验：传入非空即报 400（类型不可修改） }
+
+    TicketOperatorRequest:
+      type: object
+      required: [operator]
+      properties:
+        operator: { type: string, example: bob }
+        comment: { type: string, example: 同意释放 }
+
+    TicketExecuteRequest:
+      type: object
+      properties:
+        operator: { type: string, example: ops }
+
+    LifecycleTicket:
+      type: object
+      properties:
+        id: { type: integer, format: int64, example: 7 }
+        type: { $ref: '#/components/schemas/TicketType' }
+        applicant: { type: string, example: zhangwei }
+        resourceId: { type: string, example: i-0a1b2c3d }
+        reason: { type: string, nullable: true, example: 业务下线释放 }
+        status: { $ref: '#/components/schemas/TicketStatus' }
+        createdAt: { type: string, format: date-time, example: '2027-01-02T09:12:42Z' }
+        actions:
+          type: array
+          description: 流程流水（审批/驳回/执行；申请节点由 createdAt 体现）
+          items: { $ref: '#/components/schemas/TicketAction' }
+
+    TicketAction:
+      type: object
+      properties:
+        from: { $ref: '#/components/schemas/TicketStatus' }
+        to: { $ref: '#/components/schemas/TicketStatus' }
+        operator: { type: string, example: bob }
+        comment: { type: string, nullable: true, example: 释放完成 MOCK-RELEASE-8CFA3315 }
+        at: { type: string, format: date-time, example: '2027-01-02T09:12:49Z' }
+        externalRef: { type: string, nullable: true, example: MOCK-RELEASE-8CFA3315, description: 云侧执行回执单号（仅执行流水有值） }
+
+    TicketDetail:
+      type: object
+      properties:
+        id: { type: integer, format: int64, example: 7 }
+        type: { $ref: '#/components/schemas/TicketType' }
+        applicant: { type: string, example: zhangwei }
+        resourceId: { type: string, example: i-0a1b2c3d }
+        reason: { type: string, nullable: true, example: 业务下线释放 }
+        status: { $ref: '#/components/schemas/TicketStatus' }
+        createdAt: { type: string, format: date-time, example: '2027-01-02T09:12:42Z' }
+        timeline:
+          type: array
+          items: { $ref: '#/components/schemas/TimelineNode' }
+
+    TimelineNode:
+      type: object
+      properties:
+        stage: { type: string, enum: [申请, 审批, 开通, 续费, 释放], example: 审批 }
+        result: { type: string, example: 通过, description: 已提交 / 通过 / 驳回 / 开通完成 / 续费完成 / 释放完成 }
+        fromStatus: { type: string, nullable: true, example: APPLYING }
+        toStatus: { $ref: '#/components/schemas/TicketStatus' }
+        operator: { type: string, example: bob }
+        comment: { type: string, nullable: true, example: 同意释放 }
+        at: { type: string, format: date-time, example: '2027-01-02T09:12:42Z' }
+        externalRef: { type: string, nullable: true, example: MOCK-RELEASE-8CFA3315 }
+
+    NotifyMessage:
+      type: object
+      description: 通知消息（channel=IN_APP 站内信，MAIL 为邮件 Mock 渠道）
+      properties:
+        templateCode: { type: string, example: TICKET_APPROVED }
+        receiver: { type: string, example: zhangwei }
+        title: { type: string, example: 工单审批通过 }
+        content: { type: string, example: '您提交的工单 #7（RELEASE，资源 i-order-api-02）已由 bob 审批通过。意见：同意' }
+        channel: { type: string, enum: [IN_APP, MAIL], example: IN_APP }
+        refKey: { type: string, nullable: true, example: '7:APPROVED', description: 业务关联键（去重用） }
+        sentAt: { type: string, format: date-time, example: '2027-01-02T09:20:00Z' }
+
+    NotifyTemplate:
+      type: object
+      properties:
+        code: { type: string, example: IDLE_WARNING }
+        title: { type: string, example: 疑似闲置资源预警 }
+        body: { type: string, example: '资源 {resourceName}（{accountId}）连续 {days} 天 CPU/连接数低于阈值，请确认是否仍在使用。' }
+
+    NotifyTemplateRequest:
+      type: object
+      required: [title, body]
+      properties:
+        title: { type: string }
+        body: { type: string }

@@ -23,8 +23,9 @@ deploy/data/
 # env
 .env
 
-# docs
-docs/
+# docs（仅 OpenAPI 接口文档随仓库分发，可导入 Apifox / Swagger UI；其余文档本地保留）
+docs/*
+!docs/openapi.yaml
 
 #AI
 CLAUDE.md
