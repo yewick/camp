@@ -12,7 +12,7 @@
         FROM cost_record
         <where>
             <if test="month != null">
-                billing_month = #{month}
+                DATE_FORMAT(billing_month, '%Y-%m') = #{month}
             </if>
         </where>
         GROUP BY project, resource_type, billing_month WITH ROLLUP

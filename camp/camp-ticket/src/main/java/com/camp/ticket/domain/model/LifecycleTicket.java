@@ -48,6 +48,12 @@ public class LifecycleTicket {
         this.status = target;
     }
 
+    /** 从持久化数据重建状态，不触发状态机校验与流水记录。 */
+    public void restoreStatus(TicketStatus status) { this.status = status; }
+
+    /** 从持久化数据重建历史流水。 */
+    public void restoreAction(TicketAction action) { this.actions.add(action); }
+
     public Long getId() { return id; }
     public void setId(Long id) { this.id = id; }
     public String getApplicant() { return applicant; }

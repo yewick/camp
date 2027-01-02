@@ -1,10 +1,13 @@
 package com.camp.shared.model;
 
+import com.fasterxml.jackson.databind.annotation.JsonSerialize;
+
 import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.util.Objects;
 
 /** 金额值对象，统一保留 2 位小数、CNY 计价。 */
+@JsonSerialize(using = MoneySerializer.class)
 public final class Money {
 
     public static final Money ZERO = new Money(BigDecimal.ZERO);
