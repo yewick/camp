@@ -1,0 +1,36 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.camp.cost.infrastructure.persistence.BudgetMapper">
+
+    <sql id="columns">
+        id, project, month, amount
+    </sql>
+
+    <select id="selectAll" resultType="map">
+        SELECT <include refid="columns"/> FROM budget ORDER BY month, project
+    </select>
+
+    <select id="selectById" parameterType="long" resultType="map">
+        SELECT <include refid="columns"/> FROM budget WHERE id = #{id}
+    </select>
+
+    <select id="selectByProjectAndMonth" parameterType="map" resultType="map">
+        SELECT <include refid="columns"/> FROM budget WHERE project = #{project} AND month = #{month}
+    </select>
+
+    <select id="selectByMonth" parameterType="string" resultType="map">
+        SELECT <include refid="columns"/> FROM budget WHERE month = #{month} ORDER BY project
+    </select>
+
+    <insert id="insert" parameterType="map" useGeneratedKeys="true" keyProperty="id" keyColumn="id">
+        INSERT INTO budget (project, month, amount) VALUES (#{project}, #{month}, #{amount})
+    </insert>
+
+    <update id="update" parameterType="map">
+        UPDATE budget SET project = #{project}, month = #{month}, amount = #{amount} WHERE id = #{id}
+    </update>
+
+    <delete id="deleteById" parameterType="long">
+        DELETE FROM budget WHERE id = #{id}
+    </delete>
+</mapper>

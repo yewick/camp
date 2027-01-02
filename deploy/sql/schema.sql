@@ -41,6 +41,7 @@ CREATE TABLE IF NOT EXISTS cost_record (
     amount        DECIMAL(14, 2) NOT NULL,
     KEY idx_month_project (billing_month, project, resource_type)
 ) ENGINE = InnoDB;
+-- M4 成本导入：billing_month 存当月 1 日；Mock 账单已按 项目 × 资源类型 聚合，同月重复导入先删后插覆盖；看板聚合按月 GROUP BY project, resource_type WITH ROLLUP。
 
 -- 工单与流程流水（M5 使用，先建表）
 CREATE TABLE IF NOT EXISTS lifecycle_ticket (
@@ -97,6 +98,7 @@ CREATE TABLE IF NOT EXISTS budget (
     amount   DECIMAL(14, 2) NOT NULL,
     UNIQUE KEY uk_project_month (project, month)
 ) ENGINE = InnoDB;
+-- M4 预算：month 存当月 1 日；超支判定 实际 > 预算 时发布 BudgetExceededEvent（receiver 取 camp.cost.budget-receiver，默认 finance）。
 
 CREATE TABLE IF NOT EXISTS notify_template (
     code    VARCHAR(64) PRIMARY KEY,

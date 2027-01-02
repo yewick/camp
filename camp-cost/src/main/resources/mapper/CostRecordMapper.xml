@@ -1,0 +1,31 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.camp.cost.infrastructure.persistence.CostRecordMapper">
+
+    <sql id="columns">
+        id, project, department, resource_type, billing_month, amount
+    </sql>
+
+    <delete id="deleteByMonth" parameterType="string">
+        DELETE FROM cost_record WHERE billing_month = #{month}
+    </delete>
+
+    <insert id="batchInsert">
+        INSERT INTO cost_record (project, department, resource_type, billing_month, amount)
+        VALUES
+        <foreach collection="records" item="r" separator=",">
+            (#{r.project}, #{r.department}, #{r.resourceType}, #{r.billingMonth}, #{r.amount})
+        </foreach>
+    </insert>
+
+    <select id="sumByProject" parameterType="string" resultType="map">
+        SELECT project, CAST(SUM(amount) AS DECIMAL(14,2)) AS total
+        FROM cost_record
+        WHERE billing_month = #{month}
+        GROUP BY project
+    </select>
+
+    <select id="selectByMonth" parameterType="string" resultType="map">
+        SELECT <include refid="columns"/> FROM cost_record WHERE billing_month = #{month} ORDER BY project, resource_type
+    </select>
+</mapper>
