@@ -17,7 +17,7 @@
 ├── deploy/
 │   ├── docker-compose.yml   # MySQL 8.4 + Redis 7
 │   └── sql/schema.sql       # 建表脚本
-└── docs/                    # architecture.md / prd.md / TODO.md
+└── docs/                    # openapi.yaml / architecture.md / prd.md / TODO.md
 ```
 
 ## 快速开始
@@ -83,6 +83,7 @@ domain（聚合根、值对象、领域服务、仓储接口 —— 无 Spring �
 
 ## 文档
 
+- `docs/openapi.yaml` — OpenAPI 3.0 接口文档（可导入 Apifox / Swagger UI 等工具）
 - `docs/architecture.md` — DDD 六边形架构设计
 - `docs/prd.md` — 产品需求清单（含中间件与技术点）
 - `docs/TODO.md` — 待做清单（随里程碑更新）
