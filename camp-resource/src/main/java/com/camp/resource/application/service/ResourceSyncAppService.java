@@ -2,17 +2,21 @@ package com.camp.resource.application.service;
 
 import com.camp.resource.application.port.SyncIdempotencyPort;
 import com.camp.resource.domain.model.CloudResource;
+import com.camp.resource.domain.model.ResourceTag;
 import com.camp.resource.domain.repository.CloudResourceRepository;
+import com.camp.resource.domain.repository.ResourceTagRepository;
 import com.camp.shared.port.CloudProviderPort;
 import com.camp.shared.port.CloudResourceSnapshot;
 import org.springframework.stereotype.Service;
 
 import java.time.Duration;
 import java.util.List;
+import java.util.Map;
 
 /**
  * 多账号资源同步：拉取快照后按 (accountId, providerResourceId) 幂等入库。
  * 并发保护：同一账号同一时刻只允许一个同步任务执行（Redis 幂等锁，TTL 覆盖单次同步时长）。
+ * 标签同步：同步入库后按资源标签覆盖式刷新 resource_tag，保证标签筛选/统计可见。
  */
 @Service
 public class ResourceSyncAppService {
@@ -21,12 +25,14 @@ public class ResourceSyncAppService {
 
     private final CloudProviderPort cloudProviderPort;
     private final CloudResourceRepository repository;
+    private final ResourceTagRepository tagRepository;
     private final SyncIdempotencyPort idempotencyPort;
 
     public ResourceSyncAppService(CloudProviderPort cloudProviderPort, CloudResourceRepository repository,
-                                  SyncIdempotencyPort idempotencyPort) {
+                                  ResourceTagRepository tagRepository, SyncIdempotencyPort idempotencyPort) {
         this.cloudProviderPort = cloudProviderPort;
         this.repository = repository;
+        this.tagRepository = tagRepository;
         this.idempotencyPort = idempotencyPort;
     }
 
@@ -57,8 +63,20 @@ public class ResourceSyncAppService {
                     })
                     .orElseGet(() -> CloudResource.register(snapshot));
             repository.save(resource);
+            syncTags(resource);
             synced++;
         }
         return synced;
+    }
+
+    /** 覆盖式同步标签到独立标签表（与 ResourceAppService 编辑/登记路径保持一致）。 */
+    private void syncTags(CloudResource resource) {
+        if (resource.getId() == null) {
+            return;
+        }
+        tagRepository.deleteAll(resource.getId());
+        for (Map.Entry<String, String> e : resource.getTags().entrySet()) {
+            tagRepository.save(resource.getId(), new ResourceTag(e.getKey(), e.getValue()));
+        }
     }
 }

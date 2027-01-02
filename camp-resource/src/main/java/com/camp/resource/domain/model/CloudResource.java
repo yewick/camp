@@ -37,6 +37,9 @@ public class CloudResource {
         this.monthlyCost = snapshot.monthlyCost();
         this.expireDate = snapshot.expireDate();
         this.tags = new HashMap<>(snapshot.tags() == null ? Map.of() : snapshot.tags());
+        this.project = snapshot.project();
+        this.environment = snapshot.environment();
+        this.owner = snapshot.owner();
         this.status = ResourceStatus.RUNNING;
     }
 
@@ -45,7 +48,10 @@ public class CloudResource {
         return new CloudResource(snapshot);
     }
 
-    /** 再次同步：刷新快照字段但不改变状态与归属信息，保证幂等。 */
+    /**
+     * 再次同步：刷新快照字段，归属信息仅在快照非空时覆盖（避免覆盖人工补齐的归属），
+     * 不改变状态，保证幂等。
+     */
     public void refreshFrom(CloudResourceSnapshot snapshot) {
         this.name = snapshot.name();
         this.region = snapshot.region();
@@ -53,6 +59,9 @@ public class CloudResource {
         this.monthlyCost = snapshot.monthlyCost();
         this.expireDate = snapshot.expireDate();
         this.tags = new HashMap<>(snapshot.tags() == null ? Map.of() : snapshot.tags());
+        if (snapshot.project() != null) this.project = snapshot.project();
+        if (snapshot.environment() != null) this.environment = snapshot.environment();
+        if (snapshot.owner() != null) this.owner = snapshot.owner();
     }
 
     public void assignTo(String project, String environment, String owner) {

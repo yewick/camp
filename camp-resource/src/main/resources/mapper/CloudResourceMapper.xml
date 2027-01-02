@@ -28,7 +28,9 @@
             <if test="type != null and type != ''">AND resource_type = #{type}</if>
             <if test="status != null and status != ''">AND status = #{status}</if>
             <if test="tagKey != null and tagKey != ''">
-                AND tags_json LIKE CONCAT('%', #{tagKey}, '=', #{tagValue}, '%')
+                AND EXISTS (SELECT 1 FROM resource_tag rt
+                            WHERE rt.resource_id = cloud_resource.id AND rt.tag_key = #{tagKey}
+                            <if test="tagValue != null and tagValue != ''">AND rt.tag_value = #{tagValue}</if>)
             </if>
             <if test="keyword != null and keyword != ''">
                 AND (name LIKE CONCAT('%', #{keyword}, '%') OR provider_resource_id LIKE CONCAT('%', #{keyword}, '%'))
@@ -48,7 +50,7 @@
         <include refid="searchWhere"/>
     </select>
 
-    <insert id="upsert" parameterType="map">
+    <insert id="upsert" parameterType="map" useGeneratedKeys="true" keyProperty="id" keyColumn="id">
         INSERT INTO cloud_resource
             (account_id, provider_resource_id, name, resource_type, region, spec,
              project, environment, owner, monthly_cost, expire_date, tags_json, status)
@@ -77,7 +79,8 @@
             spec = #{spec},
             monthly_cost = #{monthlyCost},
             expire_date = #{expireDate},
-            tags_json = #{tagsJson}
+            tags_json = #{tagsJson},
+            status = #{status}
         WHERE id = #{id}
     </update>
 

@@ -28,4 +28,18 @@ class MockCloudProviderAdapterTest {
         types.addAll(adapter.listResources("acc-finance-02").stream().map(s -> s.type()).toList());
         assertEquals(Set.of(ResourceType.ECS, ResourceType.RDS, ResourceType.OSS, ResourceType.SLB), types);
     }
+
+    @Test
+    void datasetResourcesCarryOwnershipFields() {
+        adapter.listResources("acc-prod-01").forEach(s -> {
+            assertTrue(s.project() != null && !s.project().isBlank(), s.name() + " missing project");
+            assertTrue(s.environment() != null && !s.environment().isBlank(), s.name() + " missing environment");
+            assertTrue(s.owner() != null && !s.owner().isBlank(), s.name() + " missing owner");
+        });
+        adapter.listResources("acc-finance-02").forEach(s -> {
+            assertTrue(s.project() != null && !s.project().isBlank(), s.name() + " missing project");
+            assertTrue(s.environment() != null && !s.environment().isBlank(), s.name() + " missing environment");
+            assertTrue(s.owner() != null && !s.owner().isBlank(), s.name() + " missing owner");
+        });
+    }
 }
